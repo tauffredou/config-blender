@@ -22,6 +22,8 @@ just `task`) lists everything.
   [docs/checks.md](docs/checks.md) for what each check runs and for the Claude Code hooks.
 - `task fmt` / `task fmt:fix` — fail (listing the files) if a tracked Go file is not gofmt-formatted /
   rewrite them.
+- `task check:clean` — fail (listing the paths) if `git status --porcelain` is not empty; CI's last
+  step, not part of `task check`. Build output is either committed or ignored, never left dirty.
 - `task test` — Go test suite (`go test ./...`). For a single package/test:
   `go test ./resolve/... -run TestName` (webui must be built first, see gotcha below).
 - `task test:race` — `go test -race ./...`; on demand (CI runs it on every PR), run it when you touch

@@ -1,6 +1,12 @@
 # CI: the same checks as `task check`, plus the race detector on the tests.
 # Every step calls a Taskfile task so local and CI cannot drift; see
 # docs/checks.md. No Docker build, no kind cluster, no deploy, no secrets.
+#
+# Two jobs in parallel: on a cold runner `go vet` and `go test -race` each
+# compile every dependency (the -race build is a separate set of objects), so
+# running them side by side roughly halves the wall-clock. Both build the
+# webui (~10 s, needed by `//go:embed ui`): cheaper than one job waiting on
+# the other for an artifact.
 name: CI
 
 on:
@@ -24,33 +30,16 @@ env:
   TASK_SHA256: 02c679ffae53dca791804847d78b31731615894e292948397c971c87ac9e95bd
 
 jobs:
-  check:
-    name: check
+  lint-build:
+    name: lint-build (fmt, webui, vet, build)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/setup
         with:
-          go-version-file: go.mod
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: webui/.nvmrc
-          cache: npm
-          cache-dependency-path: webui/package-lock.json
-
-      # Release binary, checksum-verified: no third-party action, no compile.
-      - name: Install Task
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/task.tar.gz" \
-            "https://github.com/go-task/task/releases/download/${TASK_VERSION}/task_linux_amd64.tar.gz"
-          echo "${TASK_SHA256}  $RUNNER_TEMP/task.tar.gz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/bin"
-          tar -xzf "$RUNNER_TEMP/task.tar.gz" -C "$RUNNER_TEMP/bin" task
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/bin/task" --version
+          go-cache-name: lint-build
 
       - name: gofmt (task fmt)
         run: task fmt
@@ -64,6 +53,20 @@ jobs:
 
       - name: build binaries (task build)
         run: task build
+
+  test:
+    name: test (go test -race)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+        with:
+          go-cache-name: test-race
+
+      - name: webui install + build (task webui:build)
+        run: task webui:build
 
       # The one CI-only addition: `task check` runs the tests without -race.
       - name: go test -race (task test:race)

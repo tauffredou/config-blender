@@ -57,8 +57,8 @@ var apiKeysBucket = []byte("api_keys")
 
 // Role controls which write endpoints an account may call
 // (internal/centralserver's requireRole) — the one RBAC model shared by
-// every auth method (human userpass login, service-account API key, the
-// break-glass write token), the way a HashiCorp Vault token or AppRole role
+// every auth method (human userpass login, service-account API key), the
+// way a HashiCorp Vault token or AppRole role
 // carries the same policy vocabulary regardless of how it was obtained:
 // there is no separate permission system for machine callers. There is no
 // hierarchy between roles beyond RoleAdmin implicitly satisfying every

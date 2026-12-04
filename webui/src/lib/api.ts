@@ -1,7 +1,8 @@
 // Thin client for the central service's HTTP API (internal/centralserver).
 // Reads are unauthenticated; writes (put/rollback/source put/source
-// delete/test-connection) require the write token — the browser proves it
-// once via login() (POST /v1/login), which sets a session cookie; fetch
+// delete/test-connection, user management) require an account with a
+// sufficient role — the browser proves its identity once via login()
+// (POST /v1/login), which sets a session cookie; fetch
 // sends it automatically on every same-origin request after that (default
 // `credentials: "same-origin"`), so no call here attaches an
 // Authorization header itself (docs/07-open-questions.md).

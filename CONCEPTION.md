@@ -32,7 +32,7 @@ Full detail in [section 4](docs/04-kubernetes.md#42-central-component-multiple-t
 
 ## Build
 
-Orchestrated by [Task](https://taskfile.dev) (`Taskfile.yml`) rather than a Makefile — `task` lists the available tasks. The most useful ones: `task check` (build + vet + test), `task dev:server` (local central service, token `devtoken`), `task docker:build`, `task kind:load`. A point worth noting, documented in the Taskfile: `cmd/server` embeds the UI via `go:embed` ([internal/centralserver/ui.go](internal/centralserver/ui.go)), so nothing compiles until `task webui:build` has run at least once — every Go task depends on it.
+Orchestrated by [Task](https://taskfile.dev) (`Taskfile.yml`) rather than a Makefile — `task` lists the available tasks. The most useful ones: `task check` (build + vet + test), `task dev:server` (local central service, bootstrap admin `admin`/`devpassword`), `task docker:build`, `task kind:load`. A point worth noting, documented in the Taskfile: `cmd/server` embeds the UI via `go:embed` ([internal/centralserver/ui.go](internal/centralserver/ui.go)), so nothing compiles until `task webui:build` has run at least once — every Go task depends on it.
 
 ## Implementation status
 

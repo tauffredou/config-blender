@@ -88,12 +88,13 @@ Rules: follow CLAUDE.md. Go through `task` (a fresh worktree has no built
   work sits in one scope: `go-backend`, `k8s-controller`, `webui`.
   Do NOT use `task dev:server` as-is: it is pinned to `:8091` and
   `/tmp/configblender-dev`, shared by every session. Run your own instance
-  from this worktree: `CONFIGBLENDER_WRITE_TOKEN=devtoken go run ./cmd/server
+  from this worktree: `CONFIGBLENDER_ADMIN_USER=admin
+  CONFIGBLENDER_ADMIN_PASSWORD=devpassword go run ./cmd/server
   --recipe-db <your scratch dir>/recipes.db --addr :<free port>` (check the
   port owner with `lsof -i :<port>` first).
   Kind cluster: <allowed | not allowed for this task>.
   Human check yes: leave your server running after verifying and end the
-  report with the URL, the write token and the 3 or 4 things to try. Human
+  report with the URL, the admin login and the 3 or 4 things to try. Human
   check no: verify with tests, then stop your server and delete your scratch
   Recipe DB.
 Done when: `task check` is green, the change is verified in the browser when

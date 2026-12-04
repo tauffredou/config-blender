@@ -150,11 +150,10 @@ func (s *Server) Handler() http.Handler {
 	return s.withMiddleware(mux)
 }
 
-// identity is the caller a request authenticated as: either a registered
-// user (Subject = their username, Role from internal/userdb, looked up
-// fresh on every request rather than trusted from the session cookie —
-// see authenticate) or the break-glass write token (Subject = "token",
-// Role = RoleAdmin always).
+// identity is the caller a request authenticated as: a registered account,
+// human or service (Subject = its username, Role from internal/userdb,
+// looked up fresh on every request rather than trusted from the session
+// cookie — see authenticate).
 type identity struct {
 	subject string
 	role    userdb.Role
@@ -254,9 +253,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	respondSession(w, subject, role, true)
 }
 
-// handleLogout clears the session cookie. The break-glass write token
-// itself isn't revocable short of redeploying with a new one
-// (docs/07-open-questions.md); this only ends the browser's session.
+// handleLogout clears the session cookie; this only ends the browser's
+// session (a service account's API key is unaffected).
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,

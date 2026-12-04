@@ -41,6 +41,16 @@ just `task`) lists everything.
 - `task clean` — removes `bin/`, `webui/dist`, `webui/node_modules`, and the embedded
   `internal/centralserver/ui` — leaves the repo **unbuildable** until `task webui:build` runs again.
 
+**Local kind cluster.** `configblender-mvp` runs real workloads: a controller `my-app/configblender`
+on `:smoke` images, watching every namespace and resolving through `configblender-central`. To test
+a controller, run it in your own namespace with RBAC restricted to it, scale `my-app/configblender`
+to 0 while you test and back to 1 after, and leave the `:smoke` images alone (`task kind:load` loads
+`:dev` tags). Since authenticated reads, the controller refuses to start in `--central-url` mode
+without a service-account API key in `CONFIGBLENDER_API_KEY`.
+
+Multi-session (orchestrated) work: repo-specific rules for `/orchestrate` are in
+[.claude/orchestrate.md](.claude/orchestrate.md).
+
 ### Critical gotcha: the webui embed
 
 `internal/centralserver/ui.go` does `//go:embed ui`. `cmd/server`, and anything importing

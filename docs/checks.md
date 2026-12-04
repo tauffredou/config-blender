@@ -106,6 +106,25 @@ with `-race` (~100–130 s) plus `internal/centralserver`'s tests, 39–47 s und
 `-race` (bcrypt at its default cost). The `lint-build` job finishes ~1 min
 earlier.
 
+## Clean-tree guard (`task check:clean`)
+
+The last step of both CI jobs is `task check:clean`: it runs
+`git status --porcelain` and fails if anything is listed, i.e. if a build or
+check modified or deleted a tracked file or left an untracked file that is not
+ignored. The job log then shows the offending paths, followed by an error
+annotation: "a build or check modified tracked files: run the same task
+locally and commit or ignore the result".
+
+Build output must therefore either be committed or ignored. In particular
+`internal/centralserver/ui/` (written by `task webui:build`, which Vite empties
+and recreates) is ignored as a whole and holds no tracked file: `//go:embed`
+skips dot-files, so a placeholder such as a `.gitkeep` would not make Go
+compile without the built webui anyway.
+
+Locally, `task check:clean` runs the same test on demand. It is deliberately
+not part of `task check`: a work tree is often dirty on purpose while you work.
+Run it after `task check` on a committed tree to reproduce the CI step.
+
 ## Claude Code hooks (`.claude/settings.json`)
 
 Committed, so they also apply in the worktrees of child sessions. Scripts live

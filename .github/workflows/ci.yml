@@ -54,6 +54,11 @@ jobs:
       - name: build binaries (task build)
         run: task build
 
+      # Last step: a build or check must never leave the checkout dirty
+      # (e.g. the webui build deleting or rewriting a tracked file).
+      - name: work tree clean (task check:clean)
+        run: task check:clean
+
   test:
     name: test (go test -race)
     runs-on: ubuntu-latest
@@ -71,3 +76,8 @@ jobs:
       # The one CI-only addition: `task check` runs the tests without -race.
       - name: go test -race (task test:race)
         run: task test:race
+
+      # Last step: a build or check must never leave the checkout dirty
+      # (e.g. the webui build deleting or rewriting a tracked file).
+      - name: work tree clean (task check:clean)
+        run: task check:clean

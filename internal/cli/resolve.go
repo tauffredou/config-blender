@@ -33,6 +33,24 @@ type RecipeStore interface {
 	List(ctx context.Context) ([]string, error)
 }
 
+// APIKeyEnv names the environment variable holding a service account's API
+// key (docs/05-recipe-and-crd.md §5.3ter). When set, every call made with
+// --central-url carries it as "Authorization: Bearer <key>" — required for
+// the central service's writes (`source put`/`source delete`/`source
+// test`). An environment variable rather than a flag, so the key stays out
+// of shell history and the process list.
+const APIKeyEnv = "CONFIGBLENDER_API_KEY"
+
+// newCentralClient builds the central service client for centralURL,
+// authenticated with the API key from APIKeyEnv if there is one.
+func newCentralClient(centralURL string) *centralclient.Client {
+	client := centralclient.New(centralURL, nil)
+	if key := strings.TrimSpace(os.Getenv(APIKeyEnv)); key != "" {
+		client.WithToken(key)
+	}
+	return client
+}
+
 // openStore opens exactly one of a local Recipe database (dbPath) or a
 // central service client (centralURL), mirroring cmd/manager's
 // --recipe-db/--central-url split.
@@ -42,7 +60,7 @@ func openStore(dbPath, centralURL string) (RecipeStore, func() error, error) {
 	}
 
 	if centralURL != "" {
-		return centralclient.New(centralURL, nil), func() error { return nil }, nil
+		return newCentralClient(centralURL), func() error { return nil }, nil
 	}
 
 	store, err := recipesource.Open(dbPath)
@@ -127,7 +145,7 @@ func openSourceStore(dbPath, centralURL string) (SourceStore, func() error, erro
 	}
 
 	if centralURL != "" {
-		return centralclient.New(centralURL, nil), func() error { return nil }, nil
+		return newCentralClient(centralURL), func() error { return nil }, nil
 	}
 
 	store, err := recipesource.Open(dbPath)

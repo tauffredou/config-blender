@@ -87,6 +87,10 @@ tasks:
     desc: gofmt -w every tracked Go file
     cmd: git ls-files -z -- '*.go' | xargs -0 gofmt -w
 
+  test:hooks:
+    desc: Run the test table of the Claude Code commit-on-main hook (.claude/hooks/test-block-commit-on-main.sh)
+    cmd: sh .claude/hooks/test-block-commit-on-main.sh
+
   check:clean:
     desc: Fail, listing the paths, if the work tree has changes or untracked files (`git status --porcelain`) — CI's last step; deliberately not part of `check`
     silent: true
@@ -102,12 +106,13 @@ tasks:
       echo "Work tree clean."
 
   check:
-    desc: fmt + build + vet + test — run before committing (same as CI, minus -race)
+    desc: fmt + build + vet + test + test:hooks — run before committing (same as CI, minus -race)
     cmds:
       - task: fmt
       - task: build
       - task: vet
       - task: test
+      - task: test:hooks
 
   dev:server:
     desc: Run the central service locally against a scratch Recipe DB (bootstrap admin "admin"/"devpassword")

@@ -31,7 +31,7 @@ env:
 
 jobs:
   lint-build:
-    name: lint-build (fmt, webui, vet, build)
+    name: lint-build (fmt, webui, vet, build, hooks)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -53,6 +53,10 @@ jobs:
 
       - name: build binaries (task build)
         run: task build
+
+      # Shell only (sh, git, awk, jq, python3): no Go or webui needed.
+      - name: commit-on-main hook test table (task test:hooks)
+        run: task test:hooks
 
       # Last step: a build or check must never leave the checkout dirty
       # (e.g. the webui build deleting or rewriting a tracked file).

@@ -13,7 +13,8 @@ except a data race, which only CI (or `task test:race`) looks for.
 | `task build` | `go build` of `manager`, `server` and `configblender` into `bin/` | |
 | `task vet` | `go vet ./...` | |
 | `task test` | `go test ./...` | no Kubernetes cluster needed |
-| **`task check`** | `fmt`, `build`, `vet`, `test`, in that order | CI minus `-race`; run before committing |
+| `task test:hooks` | `.claude/hooks/test-block-commit-on-main.sh` | test table of the commit-on-main hook, ~1.5 s; see [the hooks section](#claude-code-hooks-claudesettingsjson) |
+| **`task check`** | `fmt`, `build`, `vet`, `test`, `test:hooks`, in that order | CI minus `-race`; run before committing |
 | `task test:race` | `go test -race ./...` | **on demand only**: CI runs it, `check` does not, to keep the local loop fast. Run it when you touch concurrency |
 
 `build`, `vet`, `test` and `test:race` all depend on `task webui:build`
@@ -51,7 +52,8 @@ their cost (bcrypt records it in the hash). No `t.Parallel()` was needed.
 One workflow, on every pull request targeting `main` and every push to `main`,
 with two jobs that run in parallel:
 
-- **`lint-build`**: `task fmt`, `task webui:build`, `task vet`, `task build`;
+- **`lint-build`**: `task fmt`, `task webui:build`, `task vet`, `task build`,
+  `task test:hooks`;
 - **`test`**: `task webui:build`, `task test:race`.
 
 Both jobs build the webui (~10 s): `//go:embed ui` needs it, and building it
@@ -166,11 +168,49 @@ missing, to read the hook JSON from stdin).
 
 - **`gofmt-edited.sh`** (PostToolUse on Edit/Write/MultiEdit): runs `gofmt -w`
   on the edited file when it ends in `.go`. Silent, never blocks.
-- **`block-commit-on-main.sh`** (PreToolUse on Bash): refuses a command that
-  contains `git commit` (or `git -C <dir> commit`) when the branch checked out
-  in the directory the command runs in is `main`. It follows `cd <dir> &&`
-  segments of compound commands, so a worktree or scratch clone is judged on
-  its own branch. Work happens on a branch cut from `origin/main`.
+- **`block-commit-on-main.sh`** (PreToolUse on Bash): refuses (exit 2) a
+  command that runs `git commit` when the branch checked out in the directory
+  the commit runs in is `main`. It follows `cd <dir>` segments of compound
+  commands and `git -C <dir>`, so a worktree or scratch clone is judged on its
+  own branch. Work happens on a branch cut from `origin/main`.
+
+### How the commit hook recognizes a commit
+
+A command that only *mentions* the words (an `echo`, a `grep` pattern, a
+`--body` text, a heredoc writing notes) is not a commit. The rule:
+
+1. Data is set aside first: the content of `'...'` and `"..."` strings stays
+   part of its word but can no longer split words or end a segment; heredoc
+   bodies (`<<WORD`, `<<'WORD'`, `<<"WORD"`, `<<-WORD`, up to the delimiter
+   line) and `# comments` are dropped.
+2. What is left is split into simple commands on `&&`, `||`, `;`, `|`, `&`,
+   `(`, `)`, backticks and newlines, so `( git commit )` and
+   `$(git commit)` count as commits.
+3. A segment is a commit when its command word is `git` (or a path ending in
+   `/git`), after optional `VAR=value` assignments and the reserved words
+   `!`, `{`, `if`, `then`, `else`, `elif`, `do`, `while`, `until`, `time`,
+   followed by optional global options (`-C <dir>`, `-c <key=value>`,
+   `--no-pager`, ...), then the word `commit`. `commit-tree` and
+   `commit-graph` are not commits.
+4. `cd <dir>` (absolute, relative or `~`) moves the following segments;
+   `git -C <dir>` overrides the directory for that one command.
+
+Known limitations — the hook is a guard against accidents, not a security
+boundary. It does not see a commit run through `eval`, `sh -c '...'`/`bash -c`,
+`xargs`, `env`, `sudo`, `command`/`exec`, an alias or a shell function, a
+command or directory built from variables (`$GIT commit`, `cd "$DIR"`), a
+`"$(git commit)"` substitution inside double quotes, or a script file. A `cd`
+inside a subshell still counts after the subshell ends, and an arithmetic
+`<<` (`$((1<<2))`) is read as a heredoc.
+
+`task test:hooks` (in `task check` and the `lint-build` CI job) runs
+`.claude/hooks/test-block-commit-on-main.sh`: it creates a throwaway repo on
+`main` and one on another branch in a temp directory, feeds each case to the
+hook as hook JSON on stdin, and fails listing every wrong verdict. The whole
+table runs with `jq`; a subset runs again with `jq` removed from `PATH` to
+cover the `python3` fallback. To test another copy of the hook, pass its path:
+`sh .claude/hooks/test-block-commit-on-main.sh path/to/hook.sh`. A new false
+positive or miss goes into the table first.
 
 They only apply to Claude's tool calls: a commit from your own terminal is not
 affected, and nothing here is a Git hook or a branch protection.

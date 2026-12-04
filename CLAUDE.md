@@ -83,7 +83,8 @@ ConfigMap → pod. Secrets (Vault) are a stated non-goal for now — not connect
   policy (`policy.rego`) evaluated in-process via OPA's Go SDK, not a hardcoded Go map. Embeds the
   built webui.
 - **`internal/cli`** + **`cmd/configblender`** — CLI (`put`/`rollback`/`list`/`get`/`history`/`resolve`/
-  `explain`), usable against a local DB (`--db`) or the central service (`--central-url`).
+  `explain`/`source`), usable against a local DB (`--db`) or the central service (`--central-url`,
+  authenticated by a service-account API key in `CONFIGBLENDER_API_KEY`; `put`/`rollback` are local only).
 - **`webui/`** — Vue 3 + shadcn-vue UI (Vault-like): Recipe list, editor, history/diff, rollback,
   Resolve/Explain. Built by `task webui:build`, embedded into `cmd/server`.
 

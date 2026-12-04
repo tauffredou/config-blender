@@ -69,6 +69,10 @@ func usage() {
   configblender source delete (--db <path> | --central-url <url>) --name <name>
   configblender source test (--db <path> | --central-url <url>) --repo <url> [credential flags]
 
+With --central-url, set CONFIGBLENDER_API_KEY to a service account's API key (cbk_...): it is sent as
+"Authorization: Bearer <key>" on every call. The central service requires it for writes — source put,
+source delete and source test need a source-manager or admin account; reads work without it.
+
 put and rollback are local only: for v1, creating or changing a Recipe is GitOps, not a network call.
 Every put is versioned (Vault-KV-v2-style); use history/get --version to inspect and rollback to revert.
 

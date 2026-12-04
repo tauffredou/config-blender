@@ -40,10 +40,10 @@ func New(baseURL string, httpClient *http.Client) *Client {
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: httpClient}
 }
 
-// WithToken sets the bearer token sent on write calls (Put, Rollback) —
-// required by the central service's requireToken gate
-// (docs/05-recipe-and-crd.md §5.3). Reads (Get, List, Resolve...) never
-// need it.
+// WithToken sets the bearer token sent on every call — a service
+// account's API key, which the central service requires on writes
+// (docs/05-recipe-and-crd.md §5.3bis/§5.3ter). Reads (Get, List,
+// Resolve...) don't need it.
 func (c *Client) WithToken(token string) *Client {
 	c.token = token
 	return c

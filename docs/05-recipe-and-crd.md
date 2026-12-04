@@ -49,9 +49,11 @@ On the central-service side, these same reads are exposed over HTTP (`internal/c
 
 - `PUT /v1/recipes/{name}` (body: `recipe.Spec` JSON) — creates a new version.
 - `POST /v1/recipes/{name}/rollback` (body: `{"version": n}`) — restores an old version as a new version.
-- `configblender put (--db <path> | --central-url <url>)` and `configblender rollback (--db <path> | --central-url <url>)` — same subcommands as before, now also usable in network mode.
+- `configblender put` and `configblender rollback` themselves stay local only (`--db`): the network write for a Recipe is the API/webui, not the CLI.
 - `PUT /v1/sources/{name}` (body: `{"repo": "...", "auth": {...}}`) and `DELETE /v1/sources/{name}` — register/replace or remove a Git source, credentials included (5.2bis); `configblender source put (--db <path> | --central-url <url>) --name <name> --repo <url> [credential flags]` and `configblender source delete (--db <path> | --central-url <url>) --name <name>`.
 - `POST /v1/sources/test` (body: `{"repo": "...", "auth": {...}}`) — checks a repo/credential pair without saving it (5.2bis).
+
+**CLI authentication**: with `--central-url`, `configblender` reads a service account's API key from the `CONFIGBLENDER_API_KEY` environment variable (`internal/cli.APIKeyEnv`) and sends it as `Authorization: Bearer <key>` on every call — an environment variable rather than a flag, so the key stays out of shell history and the process list. Without it, reads still work (they are unauthenticated) and `source put`/`source delete`/`source test` are refused with 401; with a key whose role lacks the grant (e.g. `read`), 403. It is ignored with `--db`.
 
 **What this changes, and what it doesn't**: only the Recipe's **structure** (which layers, in what order, `mergePolicy`) becomes editable over the network. Layer **content** (static files, Starlark scripts) remains exclusively Git-sourced and therefore reviewable in a PR (5.2) — that part of the GitOps guarantee hasn't moved. What changed is who can decide *which* layers, in what order, without going through a code review.
 

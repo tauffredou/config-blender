@@ -79,25 +79,27 @@ Measured with `gh run view <id> --json jobs` (step start/end, 1 s resolution).
 **Cold** = no Go cache restored: the first run after `go.sum` or the Go
 version changes, a PR whose base branch has no entry yet (e.g. it started
 before `main` saved one), or an entry evicted (GitHub keeps 10 GB per repo,
-evicting least recently used; each Go entry is ~1 GB).
+evicting least recently used; each per-job Go entry is ~0.5 GB, the old
+single setup-go entry was 1.2 GB).
 
 | Step | Before, cold (3 runs) | Before, warm | After, cold (2 runs) | After, warm |
 |---|---|---|---|---|
-| setup-go / Go cache restore | 6–9 s | 33 s | 9–12 s (setup action, all of it) | see below |
-| Install Task | 47–71 s (`go install`) | 2 s | ~1 s | ~1 s |
-| `task webui:build` | 10–14 s | 9 s | 9–12 s (each job) | |
-| `task vet` | 56–92 s | 1 s | 80–100 s (`lint-build`) | |
-| `task build` | 3 s | 3 s | 3–4 s (`lint-build`) | |
-| `task test:race` | 119–175 s | 3 s | 139–178 s (`test`) | |
-| post: cache save | 10–15 s | 0 s | 6–7 s | |
-| **Wall-clock** | **4 min 29 – 6 min 32** | **59 s** | **2 min 57 – 3 min 35** | |
+| Go + Node setup (incl. cache restore) | 11–13 s | 35 s | 9–13 s | 14–17 s |
+| Install Task | 47–71 s (`go install`) | 2 s | <1 s (in setup) | <1 s (in setup) |
+| `task webui:build` | 10–14 s | 9 s | 9–12 s (each job) | 8–13 s (each job) |
+| `task vet` | 56–92 s | 1 s | 80–100 s (`lint-build`) | 0 s |
+| `task build` | 3 s | 3 s | 3–4 s (`lint-build`) | 3 s |
+| `task test:race` | 119–175 s | 3 s | 139–178 s (`test`) | 1 s |
+| post: cache save | 10–15 s | 0 s | 6–7 s | 0–1 s |
+| **Wall-clock** | **4 min 29 – 6 min 32** | **59 s** | **2 min 57 – 3 min 35** | **40 s** |
 
 Runs: before cold 47427704897, 47428807606, 47429073138; before warm
 47430203899 (`main`). A PR restoring `main`'s cache (Task binary already, one
 job): 47431712618, 1 min 38, of which 22 s cache restore and 49 s of
 `test:race` (packages changed since `main`'s entry was saved). After cold:
 47432036916, 47432591231 (the second one forced cold by a temporary
-cache-key change on the PR branch, reverted).
+cache-key change on the PR branch, reverted). After warm: 47433333384
+(restoring the PR branch's own entries; ~480 MB per job).
 
 What still bounds a cold run is the `test` job: compiling every dependency
 with `-race` (~100–130 s) plus `internal/centralserver`'s tests, 39–47 s under

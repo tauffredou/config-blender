@@ -18,10 +18,10 @@ headings the skill reads. Everything else comes from the skill and from `CLAUDE.
   - the `ConfigBlend` CRD: `api/v1alpha1` and its mirror `deploy/crd/configblend.yaml`.
 - One kind cluster (`configblender-mvp`) for the whole machine: at most one running child may use it
   (`task kind:load`, `task crd:install`, the kind round trip). Hold a second one.
-- Before writing a verification step, check the real CLI and API surface: the CLI's `put` and
-  `rollback` are local only (`--db`); against the central service (`--central-url`) the CLI only reads
-  (`list`, `get`, `history`, `resolve`, `explain`). A brief once asked to verify a remote `put` that
-  does not exist.
+- Before writing a verification step, check the real CLI and API surface (`cmd/configblender/main.go`
+  usage): Recipe writes (`put`, `rollback`) are local only (`--db`); against `--central-url` the CLI
+  reads Recipes and resolves, and manages Git sources (`source put/delete/test`, which need
+  source-manager or admin). A brief once asked to verify a remote `put` that does not exist.
 
 ## Human check
 

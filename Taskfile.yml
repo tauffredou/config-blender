@@ -67,9 +67,30 @@ tasks:
     deps: [webui:build]
     cmd: go test ./...
 
+  test:race:
+    desc: Run the Go test suite with the race detector (on demand — CI runs it, check does not)
+    deps: [webui:build]
+    cmd: go test -race ./...
+
+  fmt:
+    desc: Fail, listing the files, if any tracked Go file is not gofmt-formatted (fix with `task fmt:fix`)
+    silent: true
+    cmd: |
+      out="$(git ls-files -z -- '*.go' | xargs -0 gofmt -l)" || { echo "gofmt failed (see the error above)"; exit 1; }
+      if [ -n "$out" ]; then
+        echo "Unformatted Go files (run: task fmt:fix):"
+        echo "$out"
+        exit 1
+      fi
+
+  fmt:fix:
+    desc: gofmt -w every tracked Go file
+    cmd: git ls-files -z -- '*.go' | xargs -0 gofmt -w
+
   check:
-    desc: build + vet + test — run before committing
+    desc: fmt + build + vet + test — run before committing (same as CI, minus -race)
     cmds:
+      - task: fmt
       - task: build
       - task: vet
       - task: test

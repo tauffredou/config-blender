@@ -9,9 +9,9 @@ import (
 )
 
 var (
-	GroupVersion   = schema.GroupVersion{Group: "configblender.io", Version: "v1alpha1"}
-	SchemeBuilder  = &scheme.Builder{GroupVersion: GroupVersion}
-	AddToScheme    = SchemeBuilder.AddToScheme
+	GroupVersion  = schema.GroupVersion{Group: "configblender.io", Version: "v1alpha1"}
+	SchemeBuilder = &scheme.Builder{GroupVersion: GroupVersion}
+	AddToScheme   = SchemeBuilder.AddToScheme
 )
 
 func init() {

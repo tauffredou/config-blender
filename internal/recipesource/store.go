@@ -53,6 +53,9 @@ type Store struct {
 	users   *userdb.Store
 	fetcher *gitsource.Fetcher
 	log     *slog.Logger
+
+	// userOpts configure the user store Open builds (WithPasswordHashCost).
+	userOpts []userdb.Option
 }
 
 // Option configures a Store built by Open.
@@ -64,12 +67,27 @@ func WithLogger(l *slog.Logger) Option {
 	return func(s *Store) { s.log = l }
 }
 
+// WithPasswordHashCost sets the bcrypt cost new account passwords are
+// hashed with (userdb.WithBcryptCost). For tests only — they pass
+// bcrypt.MinCost to keep account creation and login cheap; production
+// callers (cmd/server, cmd/manager, the CLI) never pass it and so hash with
+// bcrypt.DefaultCost, which cmd/server's TestProductionPasswordHashCost
+// guards.
+func WithPasswordHashCost(cost int) Option {
+	return func(s *Store) { s.userOpts = append(s.userOpts, userdb.WithBcryptCost(cost)) }
+}
+
 // Open opens the bbolt file at dbPath — shared by the Recipe database and
 // the Git-source registry — and prepares a Git fetcher whose credentials
 // are resolved per registered source, always from the registry itself
 // (internal/gitauth.FromSources, docs/04-kubernetes.md §4.1) — never from
 // the environment.
 func Open(dbPath string, opts ...Option) (*Store, error) {
+	s := &Store{log: slog.Default()}
+	for _, opt := range opts {
+		opt(s)
+	}
+
 	rawDB, err := bbolt.Open(dbPath, 0o600, nil)
 	if err != nil {
 		return nil, fmt.Errorf("recipesource: opening %s: %w", dbPath, err)
@@ -85,7 +103,7 @@ func Open(dbPath string, opts ...Option) (*Store, error) {
 		rawDB.Close()
 		return nil, err
 	}
-	users, err := userdb.NewStore(rawDB)
+	users, err := userdb.NewStore(rawDB, s.userOpts...)
 	if err != nil {
 		rawDB.Close()
 		return nil, err
@@ -99,17 +117,11 @@ func Open(dbPath string, opts ...Option) (*Store, error) {
 	}
 	auth := gitauth.FromSources(sources.LookupByRepo)
 
-	s := &Store{
-		rawDB:   rawDB,
-		db:      db,
-		sources: sources,
-		users:   users,
-		fetcher: gitsource.NewFetcher(auth),
-		log:     slog.Default(),
-	}
-	for _, opt := range opts {
-		opt(s)
-	}
+	s.rawDB = rawDB
+	s.db = db
+	s.sources = sources
+	s.users = users
+	s.fetcher = gitsource.NewFetcher(auth)
 	return s, nil
 }
 

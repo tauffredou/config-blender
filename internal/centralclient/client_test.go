@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"golang.org/x/crypto/bcrypt"
 
 	"configblender/internal/centralclient"
 	"configblender/internal/centralserver"
@@ -57,7 +58,7 @@ func newTestServer(t *testing.T) *httptest.Server {
 	repoDir := newTestRepo(t)
 
 	dbPath := filepath.Join(t.TempDir(), "recipes.db")
-	store, err := recipesource.Open(dbPath)
+	store, err := recipesource.Open(dbPath, recipesource.WithPasswordHashCost(bcrypt.MinCost))
 	if err != nil {
 		t.Fatalf("recipesource.Open: %v", err)
 	}

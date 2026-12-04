@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"configblender/internal/centralapi"
 	"configblender/internal/centralserver"
 	"configblender/internal/recipesource"
@@ -158,7 +160,7 @@ func TestOpenEndpoints_NoIdentityNeeded(t *testing.T) {
 // not over plain HTTP — where a Secure cookie would never be sent back,
 // breaking local dev login.
 func TestLogin_SessionCookieSecureOnlyOverHTTPS(t *testing.T) {
-	store, err := recipesource.Open(t.TempDir() + "/recipes.db")
+	store, err := recipesource.Open(t.TempDir()+"/recipes.db", recipesource.WithPasswordHashCost(bcrypt.MinCost))
 	if err != nil {
 		t.Fatalf("recipesource.Open: %v", err)
 	}

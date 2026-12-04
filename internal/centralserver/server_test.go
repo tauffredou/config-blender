@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"configblender/internal/centralapi"
 	"configblender/internal/centralserver"
 	"configblender/internal/recipesource"
@@ -30,7 +32,7 @@ const (
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "recipes.db")
-	store, err := recipesource.Open(dbPath)
+	store, err := recipesource.Open(dbPath, recipesource.WithPasswordHashCost(bcrypt.MinCost))
 	if err != nil {
 		t.Fatalf("recipesource.Open: %v", err)
 	}

@@ -31,9 +31,9 @@ runs:
         path: |
           ~/.cache/go-build
           ~/go/pkg/mod
-        key: go-${{ runner.os }}-${{ inputs.go-cache-name }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+        key: go-${{ runner.os }}-TEMPCOLD-${{ inputs.go-cache-name }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
         restore-keys: |
-          go-${{ runner.os }}-${{ inputs.go-cache-name }}-go${{ steps.go.outputs.go-version }}-
+          go-${{ runner.os }}-TEMPCOLD-${{ inputs.go-cache-name }}-go${{ steps.go.outputs.go-version }}-
 
     - uses: actions/setup-node@v7
       with:

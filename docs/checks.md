@@ -24,9 +24,15 @@ linter).
 
 ## What CI adds
 
-One workflow, one job, on every pull request targeting `main` and every push
-to `main`. In order: `task fmt`, `task webui:build`, `task vet`, `task build`,
-`task test:race`. So compared to `task check`:
+One workflow, on every pull request targeting `main` and every push to `main`,
+with two jobs that run in parallel:
+
+- **`lint-build`**: `task fmt`, `task webui:build`, `task vet`, `task build`;
+- **`test`**: `task webui:build`, `task test:race`.
+
+Both jobs build the webui (~10 s): `//go:embed ui` needs it, and building it
+twice side by side costs less wall-clock than one job waiting for the other's
+artifact. Compared to `task check`:
 
 - the tests run with `-race`;
 - it starts from a clean checkout (no stale `bin/`, `node_modules` or embedded
@@ -35,10 +41,70 @@ to `main`. In order: `task fmt`, `task webui:build`, `task vet`, `task build`,
 
 It builds no Docker image, starts no kind cluster, deploys nothing and uses no
 secret (`permissions: contents: read`). The kind round trip stays a local,
-manual check. Task itself is installed in the job with `go install` at the
-version pinned in the workflow (`TASK_VERSION`).
+manual check. The shared setup (Go, Node, Task, caches) is the local composite
+action `.github/actions/setup`. Task is the release binary at the version
+pinned in the workflow (`TASK_VERSION`), checked against the release's
+SHA-256 (`TASK_SHA256`, change both together).
 
 Read a run with `gh pr checks <n>` or `gh run view <id> --log-failed`.
+
+### Caches
+
+- **Go** (`~/.cache/go-build` + `~/go/pkg/mod`), one entry per job: key
+  `go-Linux-<job>-go<version>-<hash of go.sum>`. The two jobs compile different
+  things (`vet`/`build` vs. the `-race` objects), so they must not share a key:
+  the first to finish would save, the other would never be stored.
+  `restore-keys` falls back to the job's previous entry after a `go.sum`
+  change.
+- **npm**: `setup-node`'s own cache, keyed on `webui/package-lock.json`.
+
+GitHub lets a run restore caches saved on **its own branch or the base
+branch** only. So:
+
+- a PR restores what a push on `main` saved; a PR never sees another PR's
+  cache;
+- a PR that starts before the `main` run that follows a merge has saved its
+  cache misses it and runs cold (this is what happened to the first PR runs);
+- an entry is only written on a miss (exact-key hit = no save). On `main` the
+  entry for a given `go.sum` is therefore the one saved by the first `main`
+  run with that `go.sum`: dependencies stay cached, but packages changed since
+  then are recompiled and their tests re-run on every later run until
+  `go.sum` changes;
+- a PR that changes `go.sum` misses the exact key, restores `main`'s previous
+  entry via `restore-keys`, and saves its own entry on its branch.
+
+### CI timings
+
+Measured with `gh run view <id> --json jobs` (step start/end, 1 s resolution).
+**Cold** = no Go cache restored: the first run after `go.sum` or the Go
+version changes, a PR whose base branch has no entry yet (e.g. it started
+before `main` saved one), or an entry evicted (GitHub keeps 10 GB per repo,
+evicting least recently used; each per-job Go entry is ~0.5 GB, the old
+single setup-go entry was 1.2 GB).
+
+| Step | Before, cold (3 runs) | Before, warm | After, cold (2 runs) | After, warm |
+|---|---|---|---|---|
+| Go + Node setup (incl. cache restore) | 11–13 s | 35 s | 9–13 s | 14–17 s |
+| Install Task | 47–71 s (`go install`) | 2 s | <1 s (in setup) | <1 s (in setup) |
+| `task webui:build` | 10–14 s | 9 s | 9–12 s (each job) | 8–13 s (each job) |
+| `task vet` | 56–92 s | 1 s | 80–100 s (`lint-build`) | 0 s |
+| `task build` | 3 s | 3 s | 3–4 s (`lint-build`) | 3 s |
+| `task test:race` | 119–175 s | 3 s | 139–178 s (`test`) | 1 s |
+| post: cache save | 10–15 s | 0 s | 6–7 s | 0–1 s |
+| **Wall-clock** | **4 min 29 – 6 min 32** | **59 s** | **2 min 57 – 3 min 35** | **40 s** |
+
+Runs: before cold 47427704897, 47428807606, 47429073138; before warm
+47430203899 (`main`). A PR restoring `main`'s cache (Task binary already, one
+job): 47431712618, 1 min 38, of which 22 s cache restore and 49 s of
+`test:race` (packages changed since `main`'s entry was saved). After cold:
+47432036916, 47432591231 (the second one forced cold by a temporary
+cache-key change on the PR branch, reverted). After warm: 47433333384
+(restoring the PR branch's own entries; ~480 MB per job).
+
+What still bounds a cold run is the `test` job: compiling every dependency
+with `-race` (~100–130 s) plus `internal/centralserver`'s tests, 39–47 s under
+`-race` (bcrypt at its default cost). The `lint-build` job finishes ~1 min
+earlier.
 
 ## Claude Code hooks (`.claude/settings.json`)
 

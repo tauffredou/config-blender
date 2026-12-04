@@ -1,0 +1,55 @@
+# Shared setup for the CI jobs: Go (+ build/module cache), Node (+ npm cache)
+# and Task. The caller checks the repository out first.
+name: setup
+description: Go, Node and Task for the configblender CI jobs, with a per-job Go cache.
+
+inputs:
+  go-cache-name:
+    description: >-
+      Name of this job's Go cache. Each job compiles different things (vet/build
+      vs. -race tests), so each gets its own key: with a shared key the first job
+      to finish would save its cache and the other job's would never be stored.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # setup-go's built-in cache keys on go.sum only, so two jobs would share one
+    # key; we cache with actions/cache below instead.
+    - id: go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+        cache: false
+
+    # Primary key: job + Go version + go.sum. A PR restores the entry saved by
+    # main (a PR can read caches of its own branch and of the base branch
+    # only). restore-keys: after a go.sum change, start from the previous
+    # entry of the same job instead of from nothing.
+    - uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: go-${{ runner.os }}-${{ inputs.go-cache-name }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+        restore-keys: |
+          go-${{ runner.os }}-${{ inputs.go-cache-name }}-go${{ steps.go.outputs.go-version }}-
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: webui/.nvmrc
+        cache: npm
+        cache-dependency-path: webui/package-lock.json
+
+    # Release binary, checksum-verified: no third-party action, no compile
+    # (`go install` took 50-70 s on a cold runner).
+    - name: Install Task
+      shell: bash
+      run: |
+        curl -fsSL -o "$RUNNER_TEMP/task.tar.gz" \
+          "https://github.com/go-task/task/releases/download/${TASK_VERSION}/task_linux_amd64.tar.gz"
+        echo "${TASK_SHA256}  $RUNNER_TEMP/task.tar.gz" | sha256sum -c -
+        mkdir -p "$RUNNER_TEMP/bin"
+        tar -xzf "$RUNNER_TEMP/task.tar.gz" -C "$RUNNER_TEMP/bin" task
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/bin/task" --version

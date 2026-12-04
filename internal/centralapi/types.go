@@ -12,15 +12,15 @@ const ResolvePath = "/v1/resolve"
 
 // LoginPath, LogoutPath and SessionPath implement session-based auth for
 // the webui (docs/07-open-questions.md — "UI authentication beyond a
-// single shared token"): still one shared secret
-// (CONFIGBLENDER_WRITE_TOKEN), but the browser proves it once via POST
-// LoginPath rather than attaching it to every write request. API/CLI
-// callers (internal/centralclient) are unaffected — the `Authorization:
-// Bearer` header still works exactly as before; the session cookie is a
-// second, additional way to satisfy the same write-token gate.
-//   - POST LoginPath   — {token} -> sets a session cookie, or 401
+// single shared token"): the browser proves its identity once via POST
+// LoginPath as a registered human account (Username+Password, checked
+// against internal/userdb, role-gated per UsersPath below), which issues a
+// session cookie. A service account never logs in here — see
+// ServiceAccountsPath — it authenticates with `Authorization: Bearer
+// <api-key>` directly, per request.
+//   - POST LoginPath   — {username,password} -> sets a session cookie, or 401
 //   - POST LogoutPath  — clears the session cookie
-//   - GET  SessionPath — {authenticated: bool}, reflects the request's cookie
+//   - GET  SessionPath — reflects the request's cookie/bearer identity
 const (
 	LoginPath   = "/v1/login"
 	LogoutPath  = "/v1/logout"
@@ -29,12 +29,93 @@ const (
 
 // LoginRequest is the JSON body of POST LoginPath.
 type LoginRequest struct {
-	Token string `json:"token"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
 }
 
-// SessionResponse is the JSON body of a successful GET SessionPath call.
+// SessionResponse is the JSON body of a successful GET SessionPath call,
+// and of a successful POST LoginPath. Username and Role are empty when
+// Authenticated is false.
 type SessionResponse struct {
-	Authenticated bool `json:"authenticated"`
+	Authenticated bool   `json:"authenticated"`
+	Username      string `json:"username,omitempty"`
+	Role          string `json:"role,omitempty"`
+}
+
+// UsersPath is the base path for managing configblender's own accounts —
+// human and service alike (docs/07-open-questions.md — roles gate write
+// endpoints: RoleAdmin/RoleSourceManager/RoleContributor/RoleRead in
+// internal/userdb, the one RBAC model shared by both account kinds). Every
+// endpoint here is RoleAdmin-only.
+//   - GET    UsersPath              — list every account, human and service (ListUsersResponse), never including credentials
+//   - POST   UsersPath              — create a human account (CreateUserRequest)
+//   - PUT    UsersPath/{username}   — change role and/or password (UpdateUserRequest); Password is rejected for a service account
+//   - DELETE UsersPath/{username}   — remove an account, either kind
+//
+// ServiceAccountsPath below is the parallel surface for the other account
+// kind — creation and key rotation, since a service account has no
+// password to set via UpdateUserRequest.
+const UsersPath = "/v1/users"
+
+// User is the wire form of a registered account — never includes a
+// password, password hash, or API key/hash.
+type User struct {
+	Username  string    `json:"username"`
+	Kind      string    `json:"kind"`
+	Role      string    `json:"role"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// ListUsersResponse is the JSON body of a successful GET UsersPath call.
+type ListUsersResponse struct {
+	Users []User `json:"users"`
+}
+
+// CreateUserRequest is the JSON body of POST UsersPath — always creates a
+// human (password) account; see CreateServiceAccountRequest for the other
+// kind.
+type CreateUserRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Role     string `json:"role"`
+}
+
+// UpdateUserRequest is the JSON body of PUT UsersPath/{username}. Role and
+// Password are each optional — set whichever should change; an empty
+// Password leaves the account's password unchanged. Password is invalid
+// (400) for a service account — rotate its key via ServiceAccountsPath
+// instead.
+type UpdateUserRequest struct {
+	Role     string `json:"role,omitempty"`
+	Password string `json:"password,omitempty"`
+}
+
+// ServiceAccountsPath manages machine accounts that authenticate with
+// `Authorization: Bearer <api-key>` on every request instead of a
+// username/password session — the Vault-token idiom for CI/scripts, gated
+// by the same Role vocabulary as human accounts (RoleAdmin-only to manage,
+// same as UsersPath):
+//   - POST ServiceAccountsPath/{username}/rotate — replace the account's API key, returning the new one once
+//   - POST ServiceAccountsPath                   — create a service account (CreateServiceAccountRequest), returning its API key once
+//
+// A service account is listed, role-changed, and deleted through UsersPath
+// like any other account — this path only covers what's specific to having
+// an API key instead of a password.
+const ServiceAccountsPath = "/v1/service-accounts"
+
+// CreateServiceAccountRequest is the JSON body of POST ServiceAccountsPath.
+type CreateServiceAccountRequest struct {
+	Username string `json:"username"`
+	Role     string `json:"role"`
+}
+
+// ServiceAccountKeyResponse is the JSON body of a successful POST
+// ServiceAccountsPath or POST ServiceAccountsPath/{username}/rotate call.
+// APIKey is shown here once — it is never retrievable again, only rotated.
+type ServiceAccountKeyResponse struct {
+	Username string `json:"username"`
+	Role     string `json:"role"`
+	APIKey   string `json:"apiKey"`
 }
 
 // RecipesPath is the base path for consulting Recipes, including their
@@ -84,9 +165,9 @@ type RollbackRequest struct {
 // (docs/07-open-questions.md — the preconfigured-source registry a Recipe
 // layer references by name instead of embedding a raw repo URL):
 //   - GET SourcesPath                — list registered sources (ListSourcesResponse), never including Auth
-//   - PUT SourcesPath/{name}         — register or replace a source, Auth included (write-token gated)
-//   - DELETE SourcesPath/{name}      — remove a source (write-token gated)
-//   - POST SourcesPath/test          — test connectivity to a repo/credential pair, saved or not (write-token gated)
+//   - PUT SourcesPath/{name}         — register or replace a source, Auth included (admin/source-manager only)
+//   - DELETE SourcesPath/{name}      — remove a source (admin/source-manager only)
+//   - POST SourcesPath/test          — test connectivity to a repo/credential pair, saved or not (admin/source-manager only)
 //
 // Unlike RecipesPath, there is no version history here — a source is
 // operational config (which repos configblender may read from, and with

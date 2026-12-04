@@ -32,7 +32,7 @@ Full detail in [section 4](docs/04-kubernetes.md#42-central-component-multiple-t
 
 ## Build
 
-Orchestrated by [Task](https://taskfile.dev) (`Taskfile.yml`) rather than a Makefile — `task` lists the available tasks. The most useful ones: `task check` (build + vet + test), `task dev:server` (local central service, token `devtoken`), `task docker:build`, `task kind:load`. A point worth noting, documented in the Taskfile: `cmd/server` embeds the UI via `go:embed` ([internal/centralserver/ui.go](internal/centralserver/ui.go)), so nothing compiles until `task webui:build` has run at least once — every Go task depends on it.
+Orchestrated by [Task](https://taskfile.dev) (`Taskfile.yml`) rather than a Makefile — `task` lists the available tasks. The most useful ones: `task check` (build + vet + test), `task dev:server` (local central service, bootstrap admin `admin`/`devpassword`), `task docker:build`, `task kind:load`. A point worth noting, documented in the Taskfile: `cmd/server` embeds the UI via `go:embed` ([internal/centralserver/ui.go](internal/centralserver/ui.go)), so nothing compiles until `task webui:build` has run at least once — every Go task depends on it.
 
 ## Implementation status
 
@@ -50,7 +50,7 @@ Go module (`configblender`): resolution engine, Recipe → Git → database chai
 | `internal/cli` + `cmd/configblender` | CLI binary `put`/`rollback`/`list`/`get`/`history`/`resolve`/`explain`/`source`, local (`--db`) or via the central service (`--central-url`) | Done, tested, validated end to end |
 | `api/v1alpha1` | Go types for the `ConfigBlend` CRD (+ `deploy/crd/configblend.yaml`) | Done |
 | `internal/controller` + `cmd/manager` | Lightweight per-cluster controller (ConfigBlend → ConfigMap, ESO-style), resolution via `RecipeResolver` (local or network) | Done, tested (fake client **and** real kind cluster) |
-| `internal/centralapi`/`centralserver`/`centralclient` + `cmd/server` | Central service (Recipe DB + Git-source registry + Starlark), public read + token-authenticated write (`CONFIGBLENDER_WRITE_TOKEN`) | Done, tested (including a real network round trip in-cluster) |
+| `internal/centralapi`/`centralserver`/`centralclient` + `cmd/server` | Central service (Recipe DB + Git-source registry + Starlark), public read + role-gated write via per-account RBAC (`internal/userdb`: human session login or service-account API key) | Done, tested (including a real network round trip in-cluster) |
 | `webui/` (Vue 3 + shadcn-vue), embedded in `cmd/server` | Vault-like UI: list, layer builder (sources selected by name), history + diff, rollback, Resolve/Explain tree, Sources admin | Done, validated in a real browser |
 
 **Architecture validated against a real kind cluster** (see [docs/04-kubernetes.md §4.2](docs/04-kubernetes.md)): central service (Recipe DB + Git + Starlark) + lightweight per-cluster controller queried over HTTP, on the ESO+Vault model — `union` resolution/dynamic layer/ConfigMap/application mount all verified end to end. The UI was validated separately in a real browser (creation, editing, saving, version diff, rollback, authentication failure correctly rejected) rather than redeployed in-cluster.

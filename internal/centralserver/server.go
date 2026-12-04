@@ -13,21 +13,37 @@ package centralserver
 
 import (
 	"context"
-	"crypto/subtle"
+	cryptorand "crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"configblender/internal/authz"
 	"configblender/internal/centralapi"
 	"configblender/internal/gitsourcedb"
 	"configblender/internal/recipesource"
+	"configblender/internal/userdb"
 	"configblender/recipe"
 	"configblender/recipedb"
 	"configblender/resolve"
 )
+
+// policy is the one Rego-evaluated authorization decision for every write
+// endpoint (internal/authz), compiled once from an embedded, static
+// policy.rego — a compile failure here means policy.rego itself doesn't
+// parse, a programming error caught by the package's own tests, not a
+// runtime condition callers of New need to handle.
+var policy = func() *authz.Authorizer {
+	a, err := authz.New(context.Background())
+	if err != nil {
+		panic(err)
+	}
+	return a
+}()
 
 // Store is what the server needs from the underlying Recipe store —
 // satisfied by *internal/recipesource.Store.
@@ -43,23 +59,36 @@ type Store interface {
 	PutSource(ctx context.Context, name string, src *gitsourcedb.GitSource) error
 	DeleteSource(ctx context.Context, name string) error
 	TestSourceConnection(ctx context.Context, repo string, auth *gitsourcedb.Credentials) error
+	CreateUser(ctx context.Context, username, password string, role userdb.Role) error
+	CreateServiceAccount(ctx context.Context, username string, role userdb.Role) (string, error)
+	RotateServiceAccountKey(ctx context.Context, username string) (string, error)
+	ListUsers(ctx context.Context) ([]userdb.User, error)
+	SetUserRole(ctx context.Context, username string, role userdb.Role) error
+	SetUserPassword(ctx context.Context, username, password string) error
+	DeleteUser(ctx context.Context, username string) error
+	VerifyUser(ctx context.Context, username, password string) (userdb.Role, error)
+	VerifyAPIKey(ctx context.Context, apiKey string) (string, userdb.Role, error)
+	UserRole(ctx context.Context, username string) (userdb.Role, error)
+	SessionSecret(ctx context.Context) ([]byte, error)
 	Ping() error
 }
 
 // Server exposes Store over HTTP, plus the embedded UI (ui.go). Reads are
-// unauthenticated; writes (PUT recipe, rollback) require the write token,
-// presented either as `Authorization: Bearer <writeToken>` (API/CLI
-// clients) or a session cookie obtained from POST centralapi.LoginPath
-// (the webui, docs/07-open-questions.md — this reopens the earlier
-// "GitOps only, no API push" decision, deliberately, in exchange for the
-// UI's edit/rollback flow: only the Recipe *structure* is affected, layer
-// *content* stays Git-sourced and PR-reviewable regardless).
+// unauthenticated; writes are role-gated (internal/userdb.Role) behind an
+// identity presented either as a session cookie obtained from
+// POST centralapi.LoginPath (a human account, the webui) or
+// `Authorization: Bearer <api-key>` (a service account,
+// docs/05-recipe-and-crd.md §5.3ter — this reopens the earlier "GitOps
+// only, no API push" decision, deliberately, in exchange for the UI's
+// edit/rollback flow: only the Recipe *structure* is affected, layer
+// *content* stays Git-sourced and PR-reviewable regardless). There is no
+// shared break-glass credential: every identity is a named account, human
+// or service, in internal/userdb.
 type Server struct {
-	store      Store
-	writeToken string
-	session    *sessionSigner
-	log        *slog.Logger
-	metrics    *metrics
+	store   Store
+	session *sessionSigner
+	log     *slog.Logger
+	metrics *metrics
 }
 
 // Option configures a Server built by New.
@@ -71,31 +100,44 @@ func WithLogger(l *slog.Logger) Option {
 	return func(s *Server) { s.log = l }
 }
 
-// New builds a Server. writeToken gates the write endpoints (PUT/rollback)
-// via `Authorization: Bearer <writeToken>` or a session cookie from POST
-// centralapi.LoginPath; an empty writeToken disables writes entirely (they
-// 403) rather than defaulting to open.
-func New(store Store, writeToken string, opts ...Option) *Server {
-	s := &Server{store: store, writeToken: writeToken, session: newSessionSigner(writeToken), log: slog.Default(), metrics: newMetrics()}
+// New builds a Server.
+func New(store Store, opts ...Option) *Server {
+	s := &Server{store: store, log: slog.Default(), metrics: newMetrics()}
 	for _, opt := range opts {
 		opt(s)
 	}
+	secret, err := store.SessionSecret(context.Background())
+	if err != nil {
+		// Sessions still work within this process — the signer just gets
+		// a random in-memory key — but won't survive a restart. Worth a
+		// startup log, not worth failing to start over.
+		s.log.Error("could not load persisted session secret, sessions will not survive a restart", "error", err)
+		secret = make([]byte, 32)
+		_, _ = cryptorand.Read(secret)
+	}
+	s.session = newSessionSigner(secret)
 	return s
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+centralapi.ResolvePath, s.handleResolve)
-	mux.HandleFunc("PUT "+centralapi.RecipesPath+"/{name}", s.requireToken(s.handlePutRecipe))
-	mux.HandleFunc("POST "+centralapi.RecipesPath+"/{name}/rollback", s.requireToken(s.handleRollback))
+	mux.HandleFunc("PUT "+centralapi.RecipesPath+"/{name}", s.requireAction(authz.ActionRecipesWrite)(s.handlePutRecipe))
+	mux.HandleFunc("POST "+centralapi.RecipesPath+"/{name}/rollback", s.requireAction(authz.ActionRecipesWrite)(s.handleRollback))
 	mux.HandleFunc("GET "+centralapi.RecipesPath+"/{name}", s.handleGetRecipe)
 	mux.HandleFunc("GET "+centralapi.RecipesPath+"/{name}/versions/{version}", s.handleGetRecipeVersion)
 	mux.HandleFunc("GET "+centralapi.RecipesPath+"/{name}/versions", s.handleListVersions)
 	mux.HandleFunc("GET "+centralapi.RecipesPath, s.handleListRecipes)
-	mux.HandleFunc("PUT "+centralapi.SourcesPath+"/{name}", s.requireToken(s.handlePutSource))
-	mux.HandleFunc("DELETE "+centralapi.SourcesPath+"/{name}", s.requireToken(s.handleDeleteSource))
+	mux.HandleFunc("PUT "+centralapi.SourcesPath+"/{name}", s.requireAction(authz.ActionSourcesWrite)(s.handlePutSource))
+	mux.HandleFunc("DELETE "+centralapi.SourcesPath+"/{name}", s.requireAction(authz.ActionSourcesWrite)(s.handleDeleteSource))
 	mux.HandleFunc("GET "+centralapi.SourcesPath, s.handleListSources)
-	mux.HandleFunc("POST "+centralapi.TestConnectionPath, s.requireToken(s.handleTestConnection))
+	mux.HandleFunc("POST "+centralapi.TestConnectionPath, s.requireAction(authz.ActionSourcesWrite)(s.handleTestConnection))
+	mux.HandleFunc("GET "+centralapi.UsersPath, s.requireAction(authz.ActionUsersManage)(s.handleListUsers))
+	mux.HandleFunc("POST "+centralapi.UsersPath, s.requireAction(authz.ActionUsersManage)(s.handleCreateUser))
+	mux.HandleFunc("PUT "+centralapi.UsersPath+"/{username}", s.requireAction(authz.ActionUsersManage)(s.handleUpdateUser))
+	mux.HandleFunc("DELETE "+centralapi.UsersPath+"/{username}", s.requireAction(authz.ActionUsersManage)(s.handleDeleteUser))
+	mux.HandleFunc("POST "+centralapi.ServiceAccountsPath, s.requireAction(authz.ActionUsersManage)(s.handleCreateServiceAccount))
+	mux.HandleFunc("POST "+centralapi.ServiceAccountsPath+"/{username}/rotate", s.requireAction(authz.ActionUsersManage)(s.handleRotateServiceAccountKey))
 	mux.HandleFunc("POST "+centralapi.LoginPath, s.handleLogin)
 	mux.HandleFunc("POST "+centralapi.LogoutPath, s.handleLogout)
 	mux.HandleFunc("GET "+centralapi.SessionPath, s.handleSession)
@@ -108,59 +150,95 @@ func (s *Server) Handler() http.Handler {
 	return s.withMiddleware(mux)
 }
 
-// requireToken gates a write handler behind the configured write token,
-// presented either as a bearer token (API/CLI clients) or a session cookie
-// (the webui, issued by handleLogin) — either is sufficient. Constant-time
-// comparison avoids leaking the token through response-time side channels.
-func (s *Server) requireToken(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if s.writeToken == "" {
-			http.Error(w, "write API disabled: no token configured", http.StatusForbidden)
-			return
+// identity is the caller a request authenticated as: a registered account,
+// human or service (Subject = its username, Role from internal/userdb,
+// looked up fresh on every request rather than trusted from the session
+// cookie — see authenticate).
+type identity struct {
+	subject string
+	role    userdb.Role
+}
+
+// authenticate resolves the caller's identity from a session cookie (a
+// human account) or a bearer token (a service account's API key,
+// internal/userdb.VerifyAPIKey — the Vault-token idiom for machine callers,
+// which authenticate per request rather than logging in for a session
+// cookie the way a human/browser does), in that order; the zero identity
+// and false if neither is present or valid.
+func (s *Server) authenticate(r *http.Request) (identity, bool) {
+	if cookie, err := r.Cookie(sessionCookieName); err == nil {
+		if subject, ok := s.session.valid(cookie.Value); ok {
+			// Re-check against live data, not a role baked into the
+			// cookie at login time: a role change or account deletion
+			// takes effect on the very next request instead of waiting
+			// out the session's multi-day TTL.
+			if role, err := s.store.UserRole(r.Context(), subject); err == nil {
+				return identity{subject: subject, role: role}, true
+			}
 		}
-		if s.hasValidSession(r) {
+	}
+	if bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "); bearer != "" {
+		if username, role, err := s.store.VerifyAPIKey(r.Context(), bearer); err == nil {
+			return identity{subject: username, role: role}, true
+		}
+	}
+	return identity{}, false
+}
+
+// requireAction gates a handler behind the caller's role being permitted to
+// perform action, per policy (internal/authz, policy.rego) — 401 if
+// unauthenticated, 403 if authenticated as a role the policy denies for
+// this action. The permission grants themselves live in policy.rego, not
+// here: this function only asks the question, it doesn't answer it.
+func (s *Server) requireAction(action authz.Action) func(http.HandlerFunc) http.HandlerFunc {
+	return func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			id, ok := s.authenticate(r)
+			if !ok {
+				http.Error(w, "authentication required", http.StatusUnauthorized)
+				return
+			}
+			allowed, err := policy.Allowed(r.Context(), id.role, action)
+			if err != nil {
+				s.writeError(w, r, err)
+				return
+			}
+			if !allowed {
+				http.Error(w, fmt.Sprintf("role %q is not permitted to perform this action", id.role), http.StatusForbidden)
+				return
+			}
 			next(w, r)
-			return
 		}
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.writeToken)) != 1 {
-			http.Error(w, "invalid or missing bearer token", http.StatusUnauthorized)
-			return
-		}
-		next(w, r)
 	}
 }
 
-func (s *Server) hasValidSession(r *http.Request) bool {
-	cookie, err := r.Cookie(sessionCookieName)
-	if err != nil {
-		return false
-	}
-	return s.session.valid(cookie.Value)
-}
-
-// handleLogin exchanges the write token for a session cookie, so the
-// webui doesn't need to attach `Authorization: Bearer` to every write
+// handleLogin authenticates a registered human account (Username+Password,
+// checked against internal/userdb) and on success sets a session cookie so
+// the webui doesn't need to attach `Authorization: Bearer` to every write
 // request itself — the browser sends the cookie automatically on
-// same-origin requests. Constant-time comparison, same as requireToken.
+// same-origin requests. A service account never logs in here — it
+// authenticates with its API key directly, per request (see authenticate).
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if s.writeToken == "" {
-		http.Error(w, "write API disabled: no token configured", http.StatusForbidden)
-		return
-	}
 	var req centralapi.LoginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "decoding request body: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if req.Token == "" || subtle.ConstantTimeCompare([]byte(req.Token), []byte(s.writeToken)) != 1 {
-		http.Error(w, "invalid token", http.StatusUnauthorized)
+
+	if req.Username == "" || req.Password == "" {
+		http.Error(w, "missing credentials: provide username and password", http.StatusBadRequest)
 		return
 	}
+	role, err := s.store.VerifyUser(r.Context(), req.Username, req.Password)
+	if err != nil {
+		http.Error(w, "invalid username or password", http.StatusUnauthorized)
+		return
+	}
+	subject := req.Username
 
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
-		Value:    s.session.issue(),
+		Value:    s.session.issueFor(subject),
 		Path:     "/",
 		MaxAge:   int(sessionTTL.Seconds()),
 		HttpOnly: true,
@@ -172,12 +250,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		// closes off CSRF via the cookie entirely.
 		SameSite: http.SameSiteStrictMode,
 	})
-	w.WriteHeader(http.StatusNoContent)
+	respondSession(w, subject, role, true)
 }
 
-// handleLogout clears the session cookie. The write token itself isn't
-// revocable short of redeploying with a new one (docs/07-open-questions.md);
-// this only ends the browser's session.
+// handleLogout clears the session cookie; this only ends the browser's
+// session (a service account's API key is unaffected).
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
@@ -191,12 +268,22 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleSession reports whether the request's session cookie is currently
-// valid, so the webui can render logged-in/logged-out state on load
-// without attempting a write and inferring auth state from its result.
+// handleSession reports the request's current identity (cookie or bearer
+// token), so the webui can render logged-in/logged-out state — and which
+// role it holds, to show/hide admin-only UI — on load, without attempting
+// a write and inferring auth state from its result.
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.authenticate(r)
+	respondSession(w, id.subject, id.role, ok)
+}
+
+func respondSession(w http.ResponseWriter, subject string, role userdb.Role, authenticated bool) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(centralapi.SessionResponse{Authenticated: s.hasValidSession(r)})
+	resp := centralapi.SessionResponse{Authenticated: authenticated}
+	if authenticated {
+		resp.Username, resp.Role = subject, string(role)
+	}
+	json.NewEncoder(w).Encode(resp)
 }
 
 // writeError maps a service-layer error to an HTTP response: ErrNotFound
@@ -412,6 +499,172 @@ func (s *Server) handleDeleteSource(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
 	if err := s.store.DeleteSource(r.Context(), name); err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := s.store.ListUsers(r.Context())
+	if err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+
+	out := make([]centralapi.User, len(users))
+	for i, u := range users {
+		out[i] = centralapi.User{Username: u.Username, Kind: string(u.Kind), Role: string(u.Role), CreatedAt: u.CreatedAt}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(centralapi.ListUsersResponse{Users: out})
+}
+
+func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
+	var req centralapi.CreateUserRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "decoding request body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	role := userdb.Role(req.Role)
+	if !role.Valid() {
+		http.Error(w, fmt.Sprintf("invalid role %q", req.Role), http.StatusBadRequest)
+		return
+	}
+
+	if err := s.store.CreateUser(r.Context(), req.Username, req.Password, role); err != nil {
+		if errors.Is(err, userdb.ErrAlreadyExists) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		if errors.Is(err, userdb.ErrInvalidInput) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		s.writeError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
+	username := r.PathValue("username")
+
+	var req centralapi.UpdateUserRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "decoding request body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if req.Role == "" && req.Password == "" {
+		http.Error(w, "nothing to update: set role and/or password", http.StatusBadRequest)
+		return
+	}
+
+	if req.Role != "" {
+		role := userdb.Role(req.Role)
+		if !role.Valid() {
+			http.Error(w, fmt.Sprintf("invalid role %q", req.Role), http.StatusBadRequest)
+			return
+		}
+		if err := s.store.SetUserRole(r.Context(), username, role); err != nil {
+			if errors.Is(err, userdb.ErrNotFound) {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+			s.writeError(w, r, err)
+			return
+		}
+	}
+	if req.Password != "" {
+		if err := s.store.SetUserPassword(r.Context(), username, req.Password); err != nil {
+			if errors.Is(err, userdb.ErrNotFound) {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+			if errors.Is(err, userdb.ErrInvalidInput) {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			s.writeError(w, r, err)
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleCreateServiceAccount registers a machine account and returns its
+// API key once — the account never has a password, so unlike
+// handleCreateUser there's nothing for the caller to supply beyond a
+// username and role.
+func (s *Server) handleCreateServiceAccount(w http.ResponseWriter, r *http.Request) {
+	var req centralapi.CreateServiceAccountRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "decoding request body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	role := userdb.Role(req.Role)
+	if !role.Valid() {
+		http.Error(w, fmt.Sprintf("invalid role %q", req.Role), http.StatusBadRequest)
+		return
+	}
+
+	apiKey, err := s.store.CreateServiceAccount(r.Context(), req.Username, role)
+	if err != nil {
+		if errors.Is(err, userdb.ErrAlreadyExists) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		if errors.Is(err, userdb.ErrInvalidInput) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		s.writeError(w, r, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(centralapi.ServiceAccountKeyResponse{Username: req.Username, Role: string(role), APIKey: apiKey})
+}
+
+// handleRotateServiceAccountKey replaces a service account's API key and
+// returns the new one once, immediately invalidating the old one.
+func (s *Server) handleRotateServiceAccountKey(w http.ResponseWriter, r *http.Request) {
+	username := r.PathValue("username")
+
+	apiKey, err := s.store.RotateServiceAccountKey(r.Context(), username)
+	if err != nil {
+		if errors.Is(err, userdb.ErrNotFound) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, userdb.ErrInvalidInput) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		s.writeError(w, r, err)
+		return
+	}
+
+	role, err := s.store.UserRole(r.Context(), username)
+	if err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(centralapi.ServiceAccountKeyResponse{Username: username, Role: string(role), APIKey: apiKey})
+}
+
+func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
+	username := r.PathValue("username")
+
+	if id, ok := s.authenticate(r); ok && id.subject == username {
+		http.Error(w, "cannot delete your own account while logged in as it", http.StatusBadRequest)
+		return
+	}
+
+	if err := s.store.DeleteUser(r.Context(), username); err != nil {
 		s.writeError(w, r, err)
 		return
 	}

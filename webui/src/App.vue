@@ -22,17 +22,20 @@ import RecipeEditor from "@/components/RecipeEditor.vue"
 import RecipeHistory from "@/components/RecipeHistory.vue"
 import RecipeResolve from "@/components/RecipeResolve.vue"
 import SourcesAdmin from "@/components/SourcesAdmin.vue"
+import UsersAdmin from "@/components/UsersAdmin.vue"
 
-const { authenticated, checked, login, logout } = useAuth()
-const loginToken = ref("")
+const { authenticated, checked, username, role, hasRole, login, logout } = useAuth()
+const loginUsername = ref("")
+const loginPassword = ref("")
 const loggingIn = ref(false)
 
 async function submitLogin() {
-  if (!loginToken.value) return
+  if (!loginUsername.value || !loginPassword.value) return
   loggingIn.value = true
   try {
-    await login(loginToken.value)
-    loginToken.value = ""
+    await login({ username: loginUsername.value, password: loginPassword.value })
+    loginUsername.value = ""
+    loginPassword.value = ""
   } catch (e) {
     toast.error("Échec de la connexion", { description: (e as Error).message })
   } finally {
@@ -46,6 +49,7 @@ const currentSpec = ref<RecipeSpec | null>(null)
 const activeTab = ref("edit")
 const isNew = ref(false)
 const sourcesActive = ref(false)
+const usersActive = ref(false)
 
 const newRecipeOpen = ref(false)
 const newRecipeName = ref("")
@@ -64,10 +68,17 @@ loadRecipes()
 
 function openSources() {
   sourcesActive.value = true
+  usersActive.value = false
+}
+
+function openUsers() {
+  usersActive.value = true
+  sourcesActive.value = false
 }
 
 async function selectRecipe(name: string) {
   sourcesActive.value = false
+  usersActive.value = false
   isNew.value = false
   currentName.value = name
   activeTab.value = "edit"
@@ -93,6 +104,7 @@ function confirmCreateRecipe() {
   }
   isNew.value = true
   sourcesActive.value = false
+  usersActive.value = false
   currentName.value = name
   currentSpec.value = { name, layers: [], mergePolicy: [] }
   activeTab.value = "edit"
@@ -112,30 +124,55 @@ async function onRolledBack() {
 
 <template>
   <Toaster position="top-right" />
-  <div class="flex min-h-screen flex-col">
-    <header class="flex items-center justify-between border-b bg-neutral-900 px-5 py-3 text-white">
-      <h1 class="text-base font-semibold">configblender</h1>
-      <div v-if="checked" class="flex items-center gap-2">
-        <template v-if="authenticated">
-          <span class="text-xs text-neutral-300">Connecté(e)</span>
-          <Button variant="outline" size="sm" class="h-7 border-neutral-700 bg-neutral-800 text-white hover:bg-neutral-700" @click="logout">
-            Déconnexion
-          </Button>
-        </template>
-        <template v-else>
-          <Label for="login-token" class="text-xs text-neutral-300">Token d'écriture</Label>
+
+  <div v-if="!checked" class="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
+    Chargement…
+  </div>
+
+  <div v-else-if="!authenticated" class="flex min-h-screen items-center justify-center bg-neutral-950 p-6">
+    <div class="w-full max-w-sm space-y-5 rounded-lg border border-neutral-800 bg-neutral-900 p-6 text-white">
+      <div>
+        <h1 class="text-lg font-semibold">configblender</h1>
+        <p class="mt-1 text-xs text-neutral-400">Connectez-vous pour continuer.</p>
+      </div>
+
+      <div class="space-y-3">
+        <div class="space-y-1.5">
+          <Label for="login-username" class="text-xs text-neutral-300">Utilisateur</Label>
           <Input
-            id="login-token"
-            v-model="loginToken"
-            type="password"
-            placeholder="requis pour enregistrer/rollback"
-            class="h-7 w-56 bg-neutral-800 text-white border-neutral-700"
+            id="login-username"
+            v-model="loginUsername"
+            placeholder="nom d'utilisateur"
+            class="bg-neutral-800 text-white border-neutral-700"
             @keyup.enter="submitLogin"
           />
-          <Button size="sm" class="h-7" :disabled="!loginToken || loggingIn" @click="submitLogin">
-            {{ loggingIn ? "…" : "Se connecter" }}
-          </Button>
-        </template>
+        </div>
+        <div class="space-y-1.5">
+          <Label for="login-password" class="text-xs text-neutral-300">Mot de passe</Label>
+          <Input
+            id="login-password"
+            v-model="loginPassword"
+            type="password"
+            placeholder="mot de passe"
+            class="bg-neutral-800 text-white border-neutral-700"
+            @keyup.enter="submitLogin"
+          />
+        </div>
+        <Button class="w-full" :disabled="!loginUsername || !loginPassword || loggingIn" @click="submitLogin">
+          {{ loggingIn ? "Connexion…" : "Se connecter" }}
+        </Button>
+      </div>
+    </div>
+  </div>
+
+  <div v-else class="flex min-h-screen flex-col">
+    <header class="flex items-center justify-between border-b bg-neutral-900 px-5 py-3 text-white">
+      <h1 class="text-base font-semibold">configblender</h1>
+      <div class="flex items-center gap-2">
+        <span class="text-xs text-neutral-300">{{ username }} ({{ role }})</span>
+        <Button variant="outline" size="sm" class="h-7 border-neutral-700 bg-neutral-800 text-white hover:bg-neutral-700" @click="logout">
+          Déconnexion
+        </Button>
       </div>
     </header>
 
@@ -144,13 +181,17 @@ async function onRolledBack() {
         :recipes="recipes"
         :current="currentName"
         :sources-active="sourcesActive"
+        :users-active="usersActive"
+        :can-manage-users="hasRole('admin')"
         @select="selectRecipe"
         @create="openCreateDialog"
         @open-sources="openSources"
+        @open-users="openUsers"
       />
 
       <main class="flex-1 p-6">
         <SourcesAdmin v-if="sourcesActive" />
+        <UsersAdmin v-else-if="usersActive" />
 
         <template v-else>
           <p v-if="!hasSelection" class="text-sm text-muted-foreground">

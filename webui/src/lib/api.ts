@@ -1,11 +1,12 @@
 // Thin client for the central service's HTTP API (internal/centralserver).
 // Reads are unauthenticated; writes (put/rollback/source put/source
-// delete/test-connection) require the write token — the browser proves it
-// once via login() (POST /v1/login), which sets a session cookie; fetch
+// delete/test-connection, user management) require an account with a
+// sufficient role — the browser proves its identity once via login()
+// (POST /v1/login), which sets a session cookie; fetch
 // sends it automatically on every same-origin request after that (default
 // `credentials: "same-origin"`), so no call here attaches an
 // Authorization header itself (docs/07-open-questions.md).
-import type { RecipeSpec, VersionEntry, ResolveResponse, SourceConfig, Credentials } from "./types"
+import type { RecipeSpec, VersionEntry, ResolveResponse, SourceConfig, Credentials, Role, User } from "./types"
 
 class ApiError extends Error {}
 
@@ -62,9 +63,36 @@ export const api = {
   testConnection: (repo: string, auth: Credentials | undefined) =>
     requestJSON<{ ok: boolean; error?: string }>("/v1/sources/test", "POST", { repo, auth }),
 
-  login: (token: string) => requestJSON<void>("/v1/login", "POST", { token }),
+  // login authenticates a registered human account, resolving to a session
+  // cookie. A service account never logs in here — it authenticates with
+  // its API key directly (Authorization: Bearer) on every request instead.
+  login: (credentials: { username: string; password: string }) =>
+    requestJSON<{ authenticated: boolean; username?: string; role?: Role }>("/v1/login", "POST", credentials),
 
   logout: () => request<void>("/v1/logout", { method: "POST" }),
 
-  getSession: () => request<{ authenticated: boolean }>("/v1/session"),
+  getSession: () => request<{ authenticated: boolean; username?: string; role?: Role }>("/v1/session"),
+
+  listUsers: () => request<{ users: User[] }>("/v1/users"),
+
+  createUser: (username: string, password: string, role: Role) =>
+    requestJSON<void>("/v1/users", "POST", { username, password, role }),
+
+  updateUser: (username: string, changes: { role?: Role; password?: string }) =>
+    requestJSON<void>(`/v1/users/${encodeURIComponent(username)}`, "PUT", changes),
+
+  deleteUser: (username: string) => request<void>(`/v1/users/${encodeURIComponent(username)}`, { method: "DELETE" }),
+
+  // createServiceAccount registers a machine account (no password — an API
+  // key instead) and returns it once; it is never retrievable again, only
+  // rotated (rotateServiceAccountKey).
+  createServiceAccount: (username: string, role: Role) =>
+    requestJSON<{ username: string; role: Role; apiKey: string }>("/v1/service-accounts", "POST", { username, role }),
+
+  rotateServiceAccountKey: (username: string) =>
+    requestJSON<{ username: string; role: Role; apiKey: string }>(
+      `/v1/service-accounts/${encodeURIComponent(username)}/rotate`,
+      "POST",
+      undefined,
+    ),
 }

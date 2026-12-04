@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label"
 import { Card, CardContent } from "@/components/ui/card"
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
+import { notifyError } from "@/lib/notify"
 import type { LayerSpec, RecipeSpec, SourceConfig } from "@/lib/types"
 import { useAuth } from "@/composables/useAuth"
 
@@ -35,7 +36,7 @@ async function loadSources() {
   try {
     sources.value = (await api.listSources()).sources
   } catch (e) {
-    toast.error("Erreur de chargement des sources Git", { description: (e as Error).message })
+    notifyError("Erreur de chargement des sources Git", e)
   }
 }
 loadSources()
@@ -62,7 +63,7 @@ function switchMode(next: "builder" | "json") {
     try {
       specDraft.value = cloneSpec(JSON.parse(jsonText.value))
     } catch (e) {
-      toast.error("JSON invalide", { description: (e as Error).message })
+      notifyError("JSON invalide", e)
       return
     }
   }
@@ -95,7 +96,7 @@ async function save() {
     try {
       spec = JSON.parse(jsonText.value)
     } catch (e) {
-      toast.error("JSON invalide", { description: (e as Error).message })
+      notifyError("JSON invalide", e)
       return
     }
   } else {
@@ -112,7 +113,7 @@ async function save() {
     toast.success(`Nouvelle version de « ${props.name} » enregistrée.`)
     emit("saved")
   } catch (e) {
-    toast.error("Échec de l'enregistrement", { description: (e as Error).message })
+    notifyError("Échec de l'enregistrement", e)
   } finally {
     saving.value = false
   }

@@ -110,7 +110,7 @@ func TestPutSource_CredentialsNeverReturnedByList(t *testing.T) {
 		Auth: &centralapi.Credentials{Username: "x-access-token", Password: "s3cr3t"},
 	})
 
-	resp, err := http.Get(srv.URL + centralapi.SourcesPath)
+	resp, err := adminSession(t, srv).Get(srv.URL + centralapi.SourcesPath)
 	if err != nil {
 		t.Fatalf("GET sources: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestPutSource_CredentialsNeverReturnedByList(t *testing.T) {
 
 	// The raw response body must not contain the secret value either —
 	// belt and suspenders beyond the typed decode above.
-	resp2, err := http.Get(srv.URL + centralapi.SourcesPath)
+	resp2, err := adminSession(t, srv).Get(srv.URL + centralapi.SourcesPath)
 	if err != nil {
 		t.Fatalf("GET sources: %v", err)
 	}

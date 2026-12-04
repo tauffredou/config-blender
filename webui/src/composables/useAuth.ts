@@ -1,5 +1,6 @@
 import { ref } from "vue"
-import { api } from "@/lib/api"
+import { toast } from "vue-sonner"
+import { api, onSessionExpired } from "@/lib/api"
 import type { Role } from "@/lib/types"
 
 // Module-level singleton, shared across every component that imports it —
@@ -52,6 +53,18 @@ async function logout() {
 function hasRole(...roles: Role[]): boolean {
   return role.value !== null && roles.includes(role.value)
 }
+
+// A 401 on any data call means the session is gone (expired, logged out
+// elsewhere, account deleted): drop back to the login screen — App.vue
+// renders it whenever authenticated is false — with one notice, instead
+// of leaving the user on a page whose reads all fail.
+onSessionExpired(() => {
+  if (!authenticated.value) return
+  authenticated.value = false
+  username.value = null
+  role.value = null
+  toast.info("Session expirée", { description: "Reconnectez-vous pour continuer." })
+})
 
 // Check session state once, at module load — every component sees the
 // same in-flight/resolved state via the shared refs above.

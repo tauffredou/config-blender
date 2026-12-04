@@ -76,7 +76,7 @@ func TestResolveRecipe(t *testing.T) {
 	}
 	store.Close()
 
-	res, err := cli.ResolveRecipe(dbPath, "", "my-app-recipe")
+	res, err := cli.ResolveRecipe(cli.Target{DB: dbPath}, "my-app-recipe")
 	if err != nil {
 		t.Fatalf("ResolveRecipe: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestResolveRecipe_UnknownRecipe(t *testing.T) {
 	}
 	store.Close()
 
-	if _, err := cli.ResolveRecipe(dbPath, "", "does-not-exist"); err == nil {
+	if _, err := cli.ResolveRecipe(cli.Target{DB: dbPath}, "does-not-exist"); err == nil {
 		t.Fatal("ResolveRecipe: expected an error for an unknown recipe, got nil")
 	}
 }

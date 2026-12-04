@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from "vue"
+import { ref, computed, watch } from "vue"
 import { toast } from "vue-sonner"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { api } from "@/lib/api"
+import { notifyError } from "@/lib/notify"
 import type { RecipeSpec } from "@/lib/types"
 import { useAuth } from "@/composables/useAuth"
 import RecipeSidebar from "@/components/RecipeSidebar.vue"
@@ -37,7 +38,7 @@ async function submitLogin() {
     loginUsername.value = ""
     loginPassword.value = ""
   } catch (e) {
-    toast.error("Échec de la connexion", { description: (e as Error).message })
+    notifyError("Échec de la connexion", e)
   } finally {
     loggingIn.value = false
   }
@@ -61,10 +62,31 @@ async function loadRecipes() {
     const data = await api.listRecipes()
     recipes.value = data.names
   } catch (e) {
-    toast.error("Erreur de chargement des Recipes", { description: (e as Error).message })
+    notifyError("Erreur de chargement des Recipes", e)
   }
 }
-loadRecipes()
+
+// Every read needs an identity, so nothing is fetched until the session
+// check (useAuth) says the browser is logged in — and everything loaded is
+// dropped again on logout or session expiry, so the next account to log in
+// never sees the previous one's screen.
+watch(
+  authenticated,
+  (isAuthenticated) => {
+    if (isAuthenticated) {
+      loadRecipes()
+      return
+    }
+    recipes.value = []
+    currentName.value = null
+    currentSpec.value = null
+    isNew.value = false
+    sourcesActive.value = false
+    usersActive.value = false
+    activeTab.value = "edit"
+  },
+  { immediate: true },
+)
 
 function openSources() {
   sourcesActive.value = true
@@ -85,7 +107,7 @@ async function selectRecipe(name: string) {
   try {
     currentSpec.value = await api.getRecipe(name)
   } catch (e) {
-    toast.error(`Erreur de chargement de « ${name} »`, { description: (e as Error).message })
+    notifyError(`Erreur de chargement de « ${name} »`, e)
     currentSpec.value = null
   }
 }

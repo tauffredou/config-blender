@@ -43,7 +43,7 @@ flowchart TB
         ctrlA --> cmA
         cmA -. "volume mount" .-> podA
     end
-    ctrlA -- "HTTP: resolve(recipe)" --> api
+    ctrlA -- "HTTPS + API key: resolve(recipe)" --> api
 
     subgraph clusterB["Cluster B"]
         crdB["ConfigBlend"]
@@ -54,7 +54,7 @@ flowchart TB
         ctrlB --> cmB
         cmB -. "volume mount" .-> podB
     end
-    ctrlB -- "HTTP: resolve(recipe)" --> api
+    ctrlB -- "HTTPS + API key: resolve(recipe)" --> api
 
     subgraph secrets["Secrets manager (e.g. Vault) — coexistence, no integration (4.1)"]
         vault["Vault"]
@@ -65,6 +65,8 @@ Each controller only knows its own cluster (local RBAC, no other cluster's kubec
 
 - **Consequence for the Recipe (5.1/[05-recipe-and-crd.md](05-recipe-and-crd.md))**: reinforces the already-made choice to store Recipes in a central database rather than in a per-cluster CRD — a Recipe is defined once in the central service and reused by several target clusters.
 - **Implementation chosen**: the contract between the controller and the central service is the same one already used locally (`Resolve(name) (*resolve.Result, error)`) — abstracted as an interface (`internal/controller.RecipeResolver`) rather than hardcoded against `internal/recipesource.Store`. The controller's reconciliation logic stays unchanged; only the concrete implementation of this interface changes: `internal/recipesource.Store` (local call, simple single-process/single-cluster case, e.g. the kind test) or a network client to the central service (real multi-cluster deployment).
+- **Controller identity and transport (decided)**: the central service answers no `/v1` call without an identity, reads included ([05-recipe-and-crd.md §5.3bis](05-recipe-and-crd.md)). A controller authenticates as a **service account** (5.3ter) — the Vault-token idiom again, the same way ESO authenticates to Vault with a token or AppRole rather than a client certificate: `cmd/manager --central-url` reads the account's API key from the `CONFIGBLENDER_API_KEY` environment variable (`internal/centralclient.APIKeyEnv`, the same name the CLI uses), typically fed from a Kubernetes `Secret` through `env.valueFrom.secretKeyRef`, and sends it as `Authorization: Bearer <key>` on every call. The `read` role is enough. Without the variable the controller refuses to start, naming it; a key the central service refuses (unknown, revoked) surfaces as a reconcile error saying authentication failed (`centralclient.ErrUnauthenticated`), requeued like any other resolution failure. The key is never logged. With `--recipe-db` the variable is ignored. One key per cluster is the natural granularity: revoking a cluster's access is deleting or rotating its account, without touching the others.
+- **TLS (decided: server-side HTTPS, optional)**: `cmd/server --tls-cert <pem> --tls-key <pem>` serves HTTPS, TLS 1.2 minimum; setting only one of the two is a startup error; with neither it serves plain HTTP as before — for local dev and a single-cluster test — and logs a warning at startup that traffic and API keys travel unencrypted. Session cookies carry `Secure` when the request arrived over HTTPS. On the client side, `cmd/manager` and the `configblender` CLI take `--central-ca <pem file>` to trust a private CA for an `https://` central URL, *on top of* the system roots — certificate verification is never disabled, and there is deliberately no flag to skip it. **Not chosen**: mTLS / client certificates (the API key already carries the identity, and a per-cluster key is easier to issue and revoke than a per-cluster certificate); see [07-open-questions.md](07-open-questions.md) for what stays open.
 
 ## 4.3 v1 scope: Kubernetes target
 

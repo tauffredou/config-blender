@@ -33,6 +33,13 @@ func TestAllowed(t *testing.T) {
 		{userdb.RoleRead, authz.ActionSourcesWrite, false},
 		{userdb.RoleRead, authz.ActionUsersManage, false},
 		{userdb.Role("bogus"), authz.ActionRecipesWrite, false},
+		// Reading needs an identity, not a privilege: every valid role may.
+		{userdb.RoleAdmin, authz.ActionRead, true},
+		{userdb.RoleContributor, authz.ActionRead, true},
+		{userdb.RoleSourceManager, authz.ActionRead, true},
+		{userdb.RoleRead, authz.ActionRead, true},
+		{userdb.Role("bogus"), authz.ActionRead, false},
+		{userdb.Role(""), authz.ActionRead, false},
 	}
 	for _, c := range cases {
 		got, err := a.Allowed(ctx, c.role, c.action)

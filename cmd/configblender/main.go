@@ -59,19 +59,22 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
   configblender put --db <path> --file <recipe.yaml>
   configblender rollback --db <path> --recipe <name> --version <n>
-  configblender list (--db <path> | --central-url <url>)
-  configblender get (--db <path> | --central-url <url>) --recipe <name> [--version <n>]
-  configblender history (--db <path> | --central-url <url>) --recipe <name>
-  configblender resolve (--db <path> | --central-url <url>) --recipe <name>
-  configblender explain (--db <path> | --central-url <url>) --recipe <name> [--key <dot.path>] [--annotate]
-  configblender source put (--db <path> | --central-url <url>) --name <name> --repo <url> [credential flags]
-  configblender source list (--db <path> | --central-url <url>)
-  configblender source delete (--db <path> | --central-url <url>) --name <name>
-  configblender source test (--db <path> | --central-url <url>) --repo <url> [credential flags]
+  configblender list <target>
+  configblender get <target> --recipe <name> [--version <n>]
+  configblender history <target> --recipe <name>
+  configblender resolve <target> --recipe <name>
+  configblender explain <target> --recipe <name> [--key <dot.path>] [--annotate]
+  configblender source put <target> --name <name> --repo <url> [credential flags]
+  configblender source list <target>
+  configblender source delete <target> --name <name>
+  configblender source test <target> --repo <url> [credential flags]
+
+<target> is --db <path> (a local Recipe database) or --central-url <url> [--central-ca <pem file>].
 
 With --central-url, set CONFIGBLENDER_API_KEY to a service account's API key (cbk_...): it is sent as
-"Authorization: Bearer <key>" on every call. The central service requires it for writes — source put,
-source delete and source test need a source-manager or admin account; reads work without it.
+"Authorization: Bearer <key>" on every call, and the central service requires it for every call, reads
+included — any role may read; source put, source delete and source test need a source-manager or admin
+account. --central-ca trusts a private CA (PEM), on top of the system roots, for an https:// URL.
 
 put and rollback are local only: for v1, creating or changing a Recipe is GitOps, not a network call.
 Every put is versioned (Vault-KV-v2-style); use history/get --version to inspect and rollback to revert.
@@ -112,13 +115,12 @@ func runRollback(args []string) error {
 
 func runList(args []string) error {
 	fs := flag.NewFlagSet("list", flag.ExitOnError)
-	dbPath := fs.String("db", "", "path to a local Recipe database — mutually exclusive with --central-url")
-	centralURL := fs.String("central-url", "", "base URL of the central service — mutually exclusive with --db")
+	target := addTargetFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	names, err := cli.ListRecipeNames(*dbPath, *centralURL)
+	names, err := cli.ListRecipeNames(target.get())
 	if err != nil {
 		return err
 	}
@@ -130,8 +132,7 @@ func runList(args []string) error {
 
 func runGet(args []string) error {
 	fs := flag.NewFlagSet("get", flag.ExitOnError)
-	dbPath := fs.String("db", "", "path to a local Recipe database — mutually exclusive with --central-url")
-	centralURL := fs.String("central-url", "", "base URL of the central service — mutually exclusive with --db")
+	target := addTargetFlags(fs)
 	recipeName := fs.String("recipe", "", "name of the Recipe to fetch")
 	version := fs.Int("version", 0, "specific version to fetch (default: latest)")
 	if err := fs.Parse(args); err != nil {
@@ -141,7 +142,7 @@ func runGet(args []string) error {
 		return fmt.Errorf("--recipe is required")
 	}
 
-	spec, err := cli.GetRecipeSpec(*dbPath, *centralURL, *recipeName, *version)
+	spec, err := cli.GetRecipeSpec(target.get(), *recipeName, *version)
 	if err != nil {
 		return err
 	}
@@ -150,8 +151,7 @@ func runGet(args []string) error {
 
 func runHistory(args []string) error {
 	fs := flag.NewFlagSet("history", flag.ExitOnError)
-	dbPath := fs.String("db", "", "path to a local Recipe database — mutually exclusive with --central-url")
-	centralURL := fs.String("central-url", "", "base URL of the central service — mutually exclusive with --db")
+	target := addTargetFlags(fs)
 	recipeName := fs.String("recipe", "", "name of the Recipe")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -160,7 +160,7 @@ func runHistory(args []string) error {
 		return fmt.Errorf("--recipe is required")
 	}
 
-	versions, err := cli.ListRecipeVersions(*dbPath, *centralURL, *recipeName)
+	versions, err := cli.ListRecipeVersions(target.get(), *recipeName)
 	if err != nil {
 		return err
 	}
@@ -172,8 +172,7 @@ func runHistory(args []string) error {
 
 func runResolve(args []string) error {
 	fs := flag.NewFlagSet("resolve", flag.ExitOnError)
-	dbPath := fs.String("db", "", "path to a local Recipe database — mutually exclusive with --central-url")
-	centralURL := fs.String("central-url", "", "base URL of the central service — mutually exclusive with --db")
+	target := addTargetFlags(fs)
 	recipeName := fs.String("recipe", "", "name of the Recipe to resolve")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -182,7 +181,7 @@ func runResolve(args []string) error {
 		return fmt.Errorf("--recipe is required")
 	}
 
-	res, err := cli.ResolveRecipe(*dbPath, *centralURL, *recipeName)
+	res, err := cli.ResolveRecipe(target.get(), *recipeName)
 	if err != nil {
 		return err
 	}
@@ -191,8 +190,7 @@ func runResolve(args []string) error {
 
 func runExplain(args []string) error {
 	fs := flag.NewFlagSet("explain", flag.ExitOnError)
-	dbPath := fs.String("db", "", "path to a local Recipe database — mutually exclusive with --central-url")
-	centralURL := fs.String("central-url", "", "base URL of the central service — mutually exclusive with --db")
+	target := addTargetFlags(fs)
 	recipeName := fs.String("recipe", "", "name of the Recipe to resolve")
 	key := fs.String("key", "", "dot-separated key path to look up, e.g. server.middlewares (default: the whole tree)")
 	annotate := fs.Bool("annotate", false, "print the final config with each value annotated by the layer (and Git source) that produced it, instead of the raw provenance tree")
@@ -203,7 +201,7 @@ func runExplain(args []string) error {
 		return fmt.Errorf("--recipe is required")
 	}
 
-	res, err := cli.ResolveRecipe(*dbPath, *centralURL, *recipeName)
+	res, err := cli.ResolveRecipe(target.get(), *recipeName)
 	if err != nil {
 		return err
 	}
@@ -301,8 +299,7 @@ func (f *credentialFlags) credentials() (*gitsourcedb.Credentials, error) {
 
 func runSourcePut(args []string) error {
 	fs := flag.NewFlagSet("source put", flag.ExitOnError)
-	dbPath := fs.String("db", "", "path to a local Recipe database — mutually exclusive with --central-url")
-	centralURL := fs.String("central-url", "", "base URL of the central service — mutually exclusive with --db")
+	target := addTargetFlags(fs)
 	name := fs.String("name", "", "name layers will reference this source by (LayerSpec.source.sourceRef)")
 	repo := fs.String("repo", "", "repository URL")
 	credFlags := addCredentialFlags(fs)
@@ -317,13 +314,12 @@ func runSourcePut(args []string) error {
 	if err != nil {
 		return err
 	}
-	return cli.PutSource(*dbPath, *centralURL, &gitsourcedb.GitSource{Name: *name, Repo: *repo, Auth: auth})
+	return cli.PutSource(target.get(), &gitsourcedb.GitSource{Name: *name, Repo: *repo, Auth: auth})
 }
 
 func runSourceTest(args []string) error {
 	fs := flag.NewFlagSet("source test", flag.ExitOnError)
-	dbPath := fs.String("db", "", "path to a local Recipe database — mutually exclusive with --central-url")
-	centralURL := fs.String("central-url", "", "base URL of the central service — mutually exclusive with --db")
+	target := addTargetFlags(fs)
 	repo := fs.String("repo", "", "repository URL to test")
 	credFlags := addCredentialFlags(fs)
 	if err := fs.Parse(args); err != nil {
@@ -337,7 +333,7 @@ func runSourceTest(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := cli.TestSourceConnection(*dbPath, *centralURL, *repo, auth); err != nil {
+	if err := cli.TestSourceConnection(target.get(), *repo, auth); err != nil {
 		return err
 	}
 	fmt.Println("ok: connection succeeded")
@@ -346,13 +342,12 @@ func runSourceTest(args []string) error {
 
 func runSourceList(args []string) error {
 	fs := flag.NewFlagSet("source list", flag.ExitOnError)
-	dbPath := fs.String("db", "", "path to a local Recipe database — mutually exclusive with --central-url")
-	centralURL := fs.String("central-url", "", "base URL of the central service — mutually exclusive with --db")
+	target := addTargetFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	sources, err := cli.ListSources(*dbPath, *centralURL)
+	sources, err := cli.ListSources(target.get())
 	if err != nil {
 		return err
 	}
@@ -364,8 +359,7 @@ func runSourceList(args []string) error {
 
 func runSourceDelete(args []string) error {
 	fs := flag.NewFlagSet("source delete", flag.ExitOnError)
-	dbPath := fs.String("db", "", "path to a local Recipe database — mutually exclusive with --central-url")
-	centralURL := fs.String("central-url", "", "base URL of the central service — mutually exclusive with --db")
+	target := addTargetFlags(fs)
 	name := fs.String("name", "", "name of the Git source to delete")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -373,7 +367,26 @@ func runSourceDelete(args []string) error {
 	if *name == "" {
 		return fmt.Errorf("--name is required")
 	}
-	return cli.DeleteSource(*dbPath, *centralURL, *name)
+	return cli.DeleteSource(target.get(), *name)
+}
+
+// targetFlags are --db/--central-url/--central-ca, shared by every
+// subcommand that works either locally or against the central service.
+type targetFlags struct {
+	db, centralURL, centralCA *string
+}
+
+func addTargetFlags(fs *flag.FlagSet) *targetFlags {
+	return &targetFlags{
+		db:         fs.String("db", "", "path to a local Recipe database — mutually exclusive with --central-url"),
+		centralURL: fs.String("central-url", "", "base URL of the central service — mutually exclusive with --db; authenticated with the API key in "+cli.APIKeyEnv),
+		centralCA:  fs.String("central-ca", "", "PEM file of a private CA to trust, on top of the system roots, for an https:// --central-url"),
+	}
+}
+
+// get returns the parsed flags as a cli.Target. Must be called after fs.Parse.
+func (f *targetFlags) get() cli.Target {
+	return cli.Target{DB: *f.db, CentralURL: *f.centralURL, CentralCA: *f.centralCA}
 }
 
 func printYAML(v any) error {

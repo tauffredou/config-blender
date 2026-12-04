@@ -75,14 +75,12 @@ const (
 	// RoleContributor writes Recipes (put/rollback) but not Git sources or
 	// other users.
 	RoleContributor Role = "contributor"
-	// RoleRead grants no write endpoint at all — the floor of the RBAC
-	// model, for a caller (typically a service account) that should only
-	// ever resolve/read. Reads are already unauthenticated
-	// (docs/05-recipe-and-crd.md §5.3bis), so this role's role today is
-	// mostly to give such a caller an identity distinct from "anonymous"
-	// (it shows up as itself, not as "token", in access logs) without
-	// implicitly granting it any write — and to have a role ready for a
-	// future where reads themselves become gated (docs/07-open-questions.md).
+	// RoleRead grants every read and no write endpoint at all — the floor
+	// of the RBAC model, for a caller (typically a service account: a
+	// per-cluster controller, a CI job) that should only ever
+	// resolve/read. Reads require an identity (any role may read —
+	// internal/authz's "read" action, docs/05-recipe-and-crd.md §5.3bis),
+	// so this is the least an account can be granted and still be useful.
 	RoleRead Role = "read"
 )
 

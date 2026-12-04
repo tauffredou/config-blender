@@ -1,17 +1,35 @@
 // Thin client for the central service's HTTP API (internal/centralserver).
-// Reads are unauthenticated; writes (put/rollback/source put/source
-// delete/test-connection, user management) require an account with a
-// sufficient role — the browser proves its identity once via login()
-// (POST /v1/login), which sets a session cookie; fetch
+// Every call except login/logout/session requires an identity: reads are
+// open to any role, writes (put/rollback/source put/source
+// delete/test-connection, user management) require a sufficient role — the
+// browser proves its identity once via login() (POST /v1/login), which
+// sets a session cookie; fetch
 // sends it automatically on every same-origin request after that (default
 // `credentials: "same-origin"`), so no call here attaches an
 // Authorization header itself (docs/07-open-questions.md).
 import type { RecipeSpec, VersionEntry, ResolveResponse, SourceConfig, Credentials, Role, User } from "./types"
 
-class ApiError extends Error {}
+export class ApiError extends Error {}
+
+// SessionExpiredError is thrown for a 401 on any call but login: the
+// session cookie is missing, expired, or its account was deleted. The
+// handler registered with onSessionExpired (useAuth) sends the user back
+// to the login screen; callers should not report it as an ordinary
+// failure (lib/notify.ts's notifyError ignores it).
+export class SessionExpiredError extends ApiError {}
+
+let sessionExpiredHandler: (() => void) | null = null
+
+export function onSessionExpired(handler: () => void) {
+  sessionExpiredHandler = handler
+}
 
 async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const res = await fetch(path, opts)
+  if (res.status === 401 && path !== "/v1/login") {
+    sessionExpiredHandler?.()
+    throw new SessionExpiredError("401: session expirée")
+  }
   if (!res.ok) {
     const text = await res.text()
     throw new ApiError(`${res.status}: ${text.trim()}`)

@@ -97,7 +97,8 @@ func BackupFileName(t time.Time) string {
 // then moved to path, so an interrupted or failed backup never leaves a
 // partial file under path. If path exists, WriteBackupFile fails unless
 // overwrite is set; without overwrite the final step is a hard link, which
-// fails rather than replace a file created meanwhile.
+// fails rather than replace a file created meanwhile (a re-checked rename
+// where the filesystem has no hard links).
 func WriteBackupFile(path string, overwrite bool, write func(io.Writer) (int64, error)) (int64, error) {
 	if !overwrite {
 		if _, err := os.Lstat(path); err == nil {
@@ -133,6 +134,16 @@ func WriteBackupFile(path string, overwrite bool, write func(io.Writer) (int64, 
 		err = os.Rename(tmpPath, path)
 	} else {
 		err = os.Link(tmpPath, path)
+		if err != nil && !errors.Is(err, os.ErrExist) {
+			// A filesystem without hard links (some network volumes):
+			// fall back to a rename after checking again, which leaves
+			// only a narrow race with a file created in between.
+			if _, statErr := os.Lstat(path); statErr == nil {
+				err = os.ErrExist
+			} else {
+				err = os.Rename(tmpPath, path)
+			}
+		}
 	}
 	if errors.Is(err, os.ErrExist) {
 		return n, fmt.Errorf("%s already exists (use --force to overwrite it)", path)

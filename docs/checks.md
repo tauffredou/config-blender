@@ -132,9 +132,12 @@ under `-race` (bcrypt at its default cost); with test accounts hashed at
 (numbers below).
 The `lint-build` job finishes ~1 min earlier.
 
-`test` job before this change, on `main` (run 47434522853, Go cache miss):
-3 min 49 s, of which 3 min 16 s of `task test:race`, `internal/centralserver`
-62 s of it.
+`internal/centralserver` under `-race` in CI, the one figure that compares
+across cache states: 62 s before (`main` run 47434522853), 4.9 s after
+(PR run 47435971013). The `test` job totals differ mostly by cache state:
+`main`'s run was a Go cache miss (job 3 min 49 s, `task test:race` 3 min
+16 s); the PR's run restored `main`'s entry (job 46 s, `task test:race`
+10 s, re-running only the packages changed since that entry was saved).
 
 ## Claude Code hooks (`.claude/settings.json`)
 

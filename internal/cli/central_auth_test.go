@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"configblender/internal/centralserver"
 	"configblender/internal/cli"
 	"configblender/internal/gitsourcedb"
@@ -21,7 +23,7 @@ import (
 func newAuthTestServer(t *testing.T) (url string, keys map[userdb.Role]string, authHeaders *[]string) {
 	t.Helper()
 
-	store, err := recipesource.Open(filepath.Join(t.TempDir(), "recipes.db"))
+	store, err := recipesource.Open(filepath.Join(t.TempDir(), "recipes.db"), recipesource.WithPasswordHashCost(bcrypt.MinCost))
 	if err != nil {
 		t.Fatalf("recipesource.Open: %v", err)
 	}

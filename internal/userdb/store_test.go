@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"go.etcd.io/bbolt"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func newTestStore(t *testing.T) *Store {
@@ -14,7 +15,7 @@ func newTestStore(t *testing.T) *Store {
 		t.Fatalf("opening bbolt db: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })
-	store, err := NewStore(db)
+	store, err := NewStore(db, WithBcryptCost(bcrypt.MinCost))
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}

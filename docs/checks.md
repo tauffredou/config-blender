@@ -22,6 +22,30 @@ in `internal/centralserver` does not compile without the built webui. That
 build is also the only check the webui has (type-check + bundle; no tests, no
 linter).
 
+### Local timings
+
+Warm build cache, Apple Silicon laptop, 2 runs each, `time` wall-clock; per-package times are those `go test` prints
+in the same run):
+
+| | Before | After |
+|---|---|---|
+| `go test -race -count=1 ./...` | 42.1–43.1 s | 8.7–9.3 s |
+| `internal/centralserver`, `-race` | 39.4–40.2 s | 5.8–6.6 s |
+| `go test -count=1 ./...` | 9.1–9.7 s | 7.2–7.5 s |
+| `internal/centralserver`, no `-race` | 6.6–7.2 s | 3.7–4.8 s |
+
+The cost was bcrypt: every test account was hashed at `bcrypt.DefaultCost`
+on creation and compared at that cost on every login, and the race detector
+instruments each Blowfish round (a CPU profile of `internal/centralserver`
+under `-race` put ~2/3 of the samples in bcrypt and the race runtime it
+called). Tests now open their store with
+`recipesource.WithPasswordHashCost(bcrypt.MinCost)` (or
+`userdb.WithBcryptCost` for a bare `userdb.Store`); production construction
+never passes it, and `cmd/server`'s `TestProductionPasswordHashCost` fails if
+the server's own path (`openStore` → `bootstrapAdmin`, `SetUserPassword`)
+stores a hash below `bcrypt.DefaultCost`. Existing hashes verify whatever
+their cost (bcrypt records it in the hash). No `t.Parallel()` was needed.
+
 ## What CI adds
 
 One workflow, on every pull request targeting `main` and every push to `main`,
@@ -102,9 +126,18 @@ cache-key change on the PR branch, reverted). After warm: 47433333384
 (restoring the PR branch's own entries; ~480 MB per job).
 
 What still bounds a cold run is the `test` job: compiling every dependency
-with `-race` (~100–130 s) plus `internal/centralserver`'s tests, 39–47 s under
-`-race` (bcrypt at its default cost). The `lint-build` job finishes ~1 min
-earlier.
+with `-race` (~100–130 s). `internal/centralserver`'s tests used to add 39–47 s
+under `-race` (bcrypt at its default cost); with test accounts hashed at
+`bcrypt.MinCost` (see [Local timings](#local-timings)) that share is gone
+(numbers below).
+The `lint-build` job finishes ~1 min earlier.
+
+`internal/centralserver` under `-race` in CI, the one figure that compares
+across cache states: 62 s before (`main` run 47434522853), 4.9 s after
+(PR run 47435971013). The `test` job totals differ mostly by cache state:
+`main`'s run was a Go cache miss (job 3 min 49 s, `task test:race` 3 min
+16 s); the PR's run restored `main`'s entry (job 46 s, `task test:race`
+10 s, re-running only the packages changed since that entry was saved).
 
 ## Clean-tree guard (`task check:clean`)
 

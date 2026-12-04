@@ -127,15 +127,38 @@ type User struct {
 // Store persists User values, keyed by username.
 type Store struct {
 	db *bbolt.DB
+	// bcryptCost is the work factor new password hashes are made with
+	// (Create, SetPassword) — bcrypt.DefaultCost unless a test lowered it
+	// with WithBcryptCost. Verify never reads it: bcrypt stores the cost in
+	// each hash, so a hash made at any cost keeps verifying.
+	bcryptCost int
+}
+
+// Option configures a Store built by Open or NewStore.
+type Option func(*Store)
+
+// WithBcryptCost sets the bcrypt work factor new password hashes are made
+// with. For tests only: they pass bcrypt.MinCost so creating and logging
+// in test accounts stays cheap (bcrypt.DefaultCost is ~30x slower, worse
+// under the race detector). Production construction never passes it, and
+// cmd/server's TestProductionPasswordHashCost fails if it hashes with less
+// than bcrypt.DefaultCost. A cost outside [bcrypt.MinCost, bcrypt.MaxCost]
+// is ignored, keeping bcrypt.DefaultCost.
+func WithBcryptCost(cost int) Option {
+	return func(s *Store) {
+		if cost >= bcrypt.MinCost && cost <= bcrypt.MaxCost {
+			s.bcryptCost = cost
+		}
+	}
 }
 
 // Open opens (creating if needed) a bbolt-backed store at path.
-func Open(path string) (*Store, error) {
+func Open(path string, opts ...Option) (*Store, error) {
 	db, err := bbolt.Open(path, 0o600, nil)
 	if err != nil {
 		return nil, fmt.Errorf("userdb: opening %s: %w", path, err)
 	}
-	store, err := NewStore(db)
+	store, err := NewStore(db, opts...)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -147,7 +170,7 @@ func Open(path string) (*Store, error) {
 // needed — used by internal/recipesource to share one bbolt file with
 // recipedb.Store and gitsourcedb.Store rather than a separate database
 // file.
-func NewStore(db *bbolt.DB) (*Store, error) {
+func NewStore(db *bbolt.DB, opts ...Option) (*Store, error) {
 	err := db.Update(func(tx *bbolt.Tx) error {
 		if _, err := tx.CreateBucketIfNotExists(usersBucket); err != nil {
 			return err
@@ -158,7 +181,11 @@ func NewStore(db *bbolt.DB) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("userdb: initializing buckets: %w", err)
 	}
-	return &Store{db: db}, nil
+	s := &Store{db: db, bcryptCost: bcrypt.DefaultCost}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s, nil
 }
 
 func (s *Store) Close() error {
@@ -177,7 +204,7 @@ func (s *Store) Create(username, password string, role Role) error {
 	if !role.Valid() {
 		return fmt.Errorf("userdb: invalid role %q: %w", role, ErrInvalidInput)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), s.bcryptCost)
 	if err != nil {
 		return fmt.Errorf("userdb: hashing password: %w", err)
 	}
@@ -392,7 +419,7 @@ func (s *Store) SetPassword(username, password string) error {
 	if password == "" {
 		return fmt.Errorf("userdb: password is required: %w", ErrInvalidInput)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), s.bcryptCost)
 	if err != nil {
 		return fmt.Errorf("userdb: hashing password: %w", err)
 	}

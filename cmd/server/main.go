@@ -36,7 +36,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	store, err := recipesource.Open(*dbPath, recipesource.WithLogger(log))
+	store, err := openStore(*dbPath, log)
 	if err != nil {
 		log.Error("unable to open recipe database", "path", *dbPath, "error", err)
 		os.Exit(1)
@@ -61,6 +61,15 @@ func main() {
 		log.Error("server exited with an error", "error", err)
 		os.Exit(1)
 	}
+}
+
+// openStore opens the Recipe database the way the central service runs
+// it. Kept out of main so TestProductionPasswordHashCost exercises this
+// exact call: it must never pass recipesource.WithPasswordHashCost, which
+// exists only for tests — production hashes passwords at
+// bcrypt.DefaultCost.
+func openStore(dbPath string, log *slog.Logger) (*recipesource.Store, error) {
+	return recipesource.Open(dbPath, recipesource.WithLogger(log))
 }
 
 // tlsEnabled validates --tls-cert/--tls-key: both set serves HTTPS,

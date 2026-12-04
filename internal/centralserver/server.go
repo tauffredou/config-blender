@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -70,6 +71,7 @@ type Store interface {
 	VerifyAPIKey(ctx context.Context, apiKey string) (string, userdb.Role, error)
 	UserRole(ctx context.Context, username string) (userdb.Role, error)
 	SessionSecret(ctx context.Context) ([]byte, error)
+	BackupSized(begin func(size int64) io.Writer) (int64, error)
 	Ping() error
 }
 
@@ -94,6 +96,9 @@ type Server struct {
 	session *sessionSigner
 	log     *slog.Logger
 	metrics *metrics
+	// backups is the automatic backup schedule (WithScheduledBackups), nil
+	// when automatic backup is disabled.
+	backups *scheduledBackups
 }
 
 // Option configures a Server built by New.
@@ -110,6 +115,9 @@ func New(store Store, opts ...Option) *Server {
 	s := &Server{store: store, log: slog.Default(), metrics: newMetrics()}
 	for _, opt := range opts {
 		opt(s)
+	}
+	if s.backups != nil {
+		s.backups.metrics = newBackupMetrics(s.metrics.registry)
 	}
 	secret, err := store.SessionSecret(context.Background())
 	if err != nil {
@@ -143,6 +151,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE "+centralapi.UsersPath+"/{username}", s.requireAction(authz.ActionUsersManage)(s.handleDeleteUser))
 	mux.HandleFunc("POST "+centralapi.ServiceAccountsPath, s.requireAction(authz.ActionUsersManage)(s.handleCreateServiceAccount))
 	mux.HandleFunc("POST "+centralapi.ServiceAccountsPath+"/{username}/rotate", s.requireAction(authz.ActionUsersManage)(s.handleRotateServiceAccountKey))
+	mux.HandleFunc("GET "+centralapi.BackupPath, s.requireAction(authz.ActionDatabaseBackup)(s.handleBackup))
 	mux.HandleFunc("POST "+centralapi.LoginPath, s.handleLogin)
 	mux.HandleFunc("POST "+centralapi.LogoutPath, s.handleLogout)
 	mux.HandleFunc("GET "+centralapi.SessionPath, s.handleSession)
@@ -162,6 +171,15 @@ func (s *Server) Handler() http.Handler {
 type identity struct {
 	subject string
 	role    userdb.Role
+}
+
+type identityKey struct{}
+
+// callerOf returns the identity requireAction authenticated the request
+// as — the zero identity outside a requireAction-gated handler.
+func callerOf(ctx context.Context) identity {
+	id, _ := ctx.Value(identityKey{}).(identity)
+	return id
 }
 
 // authenticate resolves the caller's identity from a session cookie (a
@@ -212,7 +230,7 @@ func (s *Server) requireAction(action authz.Action) func(http.HandlerFunc) http.
 				http.Error(w, fmt.Sprintf("role %q is not permitted to perform this action", id.role), http.StatusForbidden)
 				return
 			}
-			next(w, r)
+			next(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
 		}
 	}
 }

@@ -44,6 +44,10 @@ allow if {
 # reads included) has no rule beyond the blanket admin one above — no other
 # role may touch it.
 
+# "database:backup" (GET /v1/admin/backup: a copy of the whole database,
+# Git credentials in clear and the session-signing key included) has no rule
+# beyond the blanket admin one above either — no other role may take one.
+
 # The "read" role is the floor of the RBAC model (internal/userdb.RoleRead):
 # it grants the "read" action above and nothing else — it never appears in
 # a write rule.

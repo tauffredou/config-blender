@@ -30,7 +30,7 @@ func newAuthTestServer(t *testing.T) (url string, keys map[userdb.Role]string, a
 	t.Cleanup(func() { store.Close() })
 
 	keys = map[userdb.Role]string{}
-	for _, role := range []userdb.Role{userdb.RoleSourceManager, userdb.RoleRead} {
+	for _, role := range []userdb.Role{userdb.RoleAdmin, userdb.RoleSourceManager, userdb.RoleRead} {
 		key, err := store.CreateServiceAccount(context.Background(), "svc-"+string(role), role)
 		if err != nil {
 			t.Fatalf("CreateServiceAccount(%s): %v", role, err)

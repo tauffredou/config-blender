@@ -229,3 +229,12 @@ type TestConnectionResponse struct {
 	Ok    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
 }
+
+// BackupPath streams a consistent copy of the central service's whole
+// database (internal/recipesource.Store.Backup) as application/octet-stream,
+// with Content-Length set and a Content-Disposition attachment named
+// configblender-<UTC timestamp>.db. Admin only (authz.ActionDatabaseBackup):
+// the copy holds every Git credential in clear and the session-signing key.
+// Restoring one is offline — docs/05-recipe-and-crd.md, "Backup and
+// restore"; there is no restore endpoint.
+const BackupPath = "/v1/admin/backup"

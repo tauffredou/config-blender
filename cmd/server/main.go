@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -25,6 +26,9 @@ func main() {
 	addr := flag.String("addr", ":8080", "address to listen on")
 	tlsCert := flag.String("tls-cert", "", "PEM certificate (chain) to serve HTTPS with — requires --tls-key; without both, plain HTTP")
 	tlsKey := flag.String("tls-key", "", "PEM private key matching --tls-cert")
+	backupDir := flag.String("backup-dir", "", "enables automatic backups of the Recipe database into this existing, writable directory (files configblender-<UTC timestamp>.db, mode 0600); they hold the Git credentials in clear and the session-signing key — protect the directory like the database. Disabled when empty")
+	backupInterval := flag.Duration("backup-interval", 24*time.Hour, "time between two automatic backups, minimum 1m; the first one is taken one interval after startup, not at startup (with --backup-dir)")
+	backupKeep := flag.Int("backup-keep", 7, "number of automatic backups to keep in --backup-dir, minimum 1; older ones are deleted after each successful backup, other files in the directory are never touched")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -33,6 +37,12 @@ func main() {
 	useTLS, err := tlsEnabled(*tlsCert, *tlsKey)
 	if err != nil {
 		log.Error("invalid TLS flags", "error", err)
+		os.Exit(1)
+	}
+
+	backups, err := backupSchedule(*backupDir, *backupInterval, *backupKeep)
+	if err != nil {
+		log.Error("invalid backup flags", "error", err)
 		os.Exit(1)
 	}
 
@@ -48,7 +58,17 @@ func main() {
 		os.Exit(1)
 	}
 
-	srv := newHTTPServer(*addr, centralserver.New(store, centralserver.WithLogger(log)).Handler())
+	opts := []centralserver.Option{centralserver.WithLogger(log)}
+	if backups != nil {
+		opts = append(opts, centralserver.WithScheduledBackups(*backups))
+	}
+	central := centralserver.New(store, opts...)
+	if backups != nil {
+		log.Info("automatic backups enabled", "dir", backups.Dir, "interval", backups.Interval.String(), "keep", backups.Keep, "first_backup_at", time.Now().Add(backups.Interval).UTC().Format(time.RFC3339))
+		go central.RunScheduledBackups(context.Background())
+	}
+
+	srv := newHTTPServer(*addr, central.Handler())
 	if useTLS {
 		log.Info("configblender central service listening (HTTPS)", "addr", *addr, "recipe-db", *dbPath)
 		err = srv.ListenAndServeTLS(*tlsCert, *tlsKey)
@@ -70,6 +90,32 @@ func main() {
 // bcrypt.DefaultCost.
 func openStore(dbPath string, log *slog.Logger) (*recipesource.Store, error) {
 	return recipesource.Open(dbPath, recipesource.WithLogger(log))
+}
+
+// minBackupInterval is the shortest --backup-interval accepted: each
+// backup is a full copy of the database, more often than this is a
+// misconfiguration.
+const minBackupInterval = time.Minute
+
+// backupSchedule validates the --backup-* flags: nil (automatic backups
+// disabled) without --backup-dir; otherwise an error unless the interval
+// and keep count are in range and the directory exists and is writable —
+// checked here, at startup, so a misconfiguration stops the server instead
+// of failing every scheduled backup.
+func backupSchedule(dir string, interval time.Duration, keep int) (*centralserver.BackupSchedule, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	if interval < minBackupInterval {
+		return nil, fmt.Errorf("--backup-interval %s is below the minimum of %s", interval, minBackupInterval)
+	}
+	if keep < 1 {
+		return nil, fmt.Errorf("--backup-keep %d is below the minimum of 1", keep)
+	}
+	if err := recipesource.CheckBackupDir(dir); err != nil {
+		return nil, fmt.Errorf("--backup-dir: %w", err)
+	}
+	return &centralserver.BackupSchedule{Dir: dir, Interval: interval, Keep: keep}, nil
 }
 
 // tlsEnabled validates --tls-cert/--tls-key: both set serves HTTPS,

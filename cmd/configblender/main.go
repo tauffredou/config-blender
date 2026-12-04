@@ -1,7 +1,9 @@
 // Command configblender is the MVP CLI: `put` creates/updates a Recipe
 // locally (GitOps only for v1 — docs/05-recipe-and-crd.md §5.3), `list`,
 // `resolve` and `explain` consult Recipes either locally or via the
-// central service (docs/02-resolution-model.md §2.3).
+// central service (docs/02-resolution-model.md §2.3), `backup` and
+// `restore --check` take and verify database backups
+// (docs/05-recipe-and-crd.md, "Backup and restore").
 package main
 
 import (
@@ -41,6 +43,10 @@ func main() {
 		err = runExplain(os.Args[2:])
 	case "source":
 		err = runSource(os.Args[2:])
+	case "backup":
+		err = runBackup(os.Args[2:])
+	case "restore":
+		err = runRestore(os.Args[2:])
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -68,6 +74,8 @@ func usage() {
   configblender source list <target>
   configblender source delete <target> --name <name>
   configblender source test <target> --repo <url> [credential flags]
+  configblender backup <target> -o <file> [--force]
+  configblender restore --check <file>
 
 <target> is --db <path> (a local Recipe database) or --central-url <url> [--central-ca <pem file>].
 
@@ -83,7 +91,14 @@ A layer's source is a reference to a preconfigured Git source (see "source" abov
 URL — register a source once, then point layers at it by name. A source's credentials, if the repo is
 private, are stored in the Recipe DB itself (--username/--password/--password-stdin for HTTPS,
 --ssh-key-file/--ssh-user/--ssh-key-passphrase for SSH — see "source put -h"); "source test" exercises
-the same flags without saving anything, to verify a repo/credential pair first.`)
+the same flags without saving anything, to verify a repo/credential pair first.
+
+backup writes a consistent copy of the whole database to <file> (mode 0600; an existing file is refused
+unless --force): with --central-url it needs an admin service account's key and works while the server
+runs; with --db the server must be stopped. A backup holds the Git credentials in clear, every password
+and API-key hash and the session-signing key: store it like the database itself. restore --check
+verifies a backup and prints what it holds; restoring is offline: stop the server, replace its
+--recipe-db file with the checked backup, start the server.`)
 }
 
 func runPut(args []string) error {
@@ -247,6 +262,52 @@ func runSource(args []string) error {
 	default:
 		return fmt.Errorf("unknown source subcommand %q (want put, list, delete, or test)", args[0])
 	}
+}
+
+func runBackup(args []string) error {
+	fs := flag.NewFlagSet("backup", flag.ExitOnError)
+	target := addTargetFlags(fs)
+	out := fs.String("o", "", "file to write the backup to (mode 0600)")
+	force := fs.Bool("force", false, "overwrite the -o file if it already exists")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *out == "" {
+		return fmt.Errorf("-o <file> is required")
+	}
+
+	n, err := cli.Backup(target.get(), *out, *force)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("backup written to %s (%d bytes)\n", *out, n)
+	return nil
+}
+
+func runRestore(args []string) error {
+	fs := flag.NewFlagSet("restore", flag.ExitOnError)
+	check := fs.String("check", "", "backup file to verify")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *check == "" {
+		return fmt.Errorf("only restore --check <file> exists: restoring is offline — stop the server, replace its --recipe-db file with a checked backup, start the server")
+	}
+
+	sum, err := cli.CheckBackup(*check)
+	if err != nil {
+		return err
+	}
+	sessionKey := "absent (no central service has run on it: existing browser sessions will not carry over)"
+	if sum.SessionKey {
+		sessionKey = "present"
+	}
+	fmt.Printf("ok: %s is a complete configblender database (%d bytes)\n", *check, sum.Size)
+	fmt.Printf("recipes:\t%d (%d versions)\n", sum.Recipes, sum.RecipeVersions)
+	fmt.Printf("git sources:\t%d\n", sum.Sources)
+	fmt.Printf("accounts:\t%d human, %d service\n", sum.HumanAccounts, sum.ServiceAccounts)
+	fmt.Printf("session key:\t%s\n", sessionKey)
+	return nil
 }
 
 // credentialFlags are the source-credential flags shared by `source put`

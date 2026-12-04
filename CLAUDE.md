@@ -98,8 +98,16 @@ ConfigMap → pod. Secrets (Vault) are a stated non-goal for now — not connect
   policy (`policy.rego`) evaluated in-process via OPA's Go SDK, not a hardcoded Go map. Embeds the
   built webui.
 - **`internal/cli`** + **`cmd/configblender`** — CLI (`put`/`rollback`/`list`/`get`/`history`/`resolve`/
-  `explain`/`source`), usable against a local DB (`--db`) or the central service (`--central-url`,
-  authenticated by a service-account API key in `CONFIGBLENDER_API_KEY`; `put`/`rollback` are local only).
+  `explain`/`source`/`backup`/`restore --check`), usable against a local DB (`--db`) or the central service
+  (`--central-url`, authenticated by a service-account API key in `CONFIGBLENDER_API_KEY`; `put`/`rollback`
+  are local only).
+- **Backups** ([docs/05-recipe-and-crd.md §5.2ter](docs/05-recipe-and-crd.md)) — a consistent copy of the
+  one bbolt file (`recipesource.Store.Backup`): on demand via `GET /v1/admin/backup` (admin only,
+  `database:backup` action) / `configblender backup --central-url <url> -o <file> [--force]` (or `--db`
+  with the server stopped); automatically with `cmd/server --backup-dir <dir>` (`--backup-interval`,
+  default `24h`, min `1m`, first backup one interval after startup; `--backup-keep`, default `7`).
+  `configblender restore --check <file>` verifies a backup; restore itself is offline (stop, replace
+  `--recipe-db`, start). A backup holds the Git credentials in clear and the session-signing key.
 - **`webui/`** — Vue 3 + shadcn-vue UI (Vault-like): Recipe list, editor, history/diff, rollback,
   Resolve/Explain. Built by `task webui:build`, embedded into `cmd/server`.
 

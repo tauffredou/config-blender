@@ -39,6 +39,12 @@ const (
 	// endpoint, reads included — account management was never split into a
 	// separate read permission, only admin may see the account list at all.
 	ActionUsersManage Action = "users:manage"
+	// ActionDatabaseBackup covers taking a backup of the whole database
+	// (GET /v1/admin/backup). A backup holds every Git credential in clear,
+	// every password and API-key hash and the session-signing key, so only
+	// admin may take one — through policy.rego's blanket admin rule, no
+	// other role is granted it.
+	ActionDatabaseBackup Action = "database:backup"
 )
 
 // Authorizer evaluates policy.rego's allow rule. The query is compiled

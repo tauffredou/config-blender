@@ -405,3 +405,27 @@ func toWireCredentials(c *gitsourcedb.Credentials) *centralapi.Credentials {
 		SSHKeyPassphrase: c.SSHKeyPassphrase,
 	}
 }
+
+// Backup downloads a consistent copy of the central service's whole
+// database (GET centralapi.BackupPath, admin only) into w and returns its
+// size. It fails if fewer bytes arrive than the server announced, so a cut
+// connection is never mistaken for a complete backup.
+func (c *Client) Backup(ctx context.Context, w io.Writer) (int64, error) {
+	resp, err := c.get(ctx, c.baseURL+centralapi.BackupPath)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return 0, statusError("taking a backup", resp)
+	}
+	n, err := io.Copy(w, resp.Body)
+	if err != nil {
+		return n, fmt.Errorf("centralclient: downloading the backup: %w", err)
+	}
+	if resp.ContentLength >= 0 && n != resp.ContentLength {
+		return n, fmt.Errorf("centralclient: downloading the backup: got %d bytes, the server announced %d", n, resp.ContentLength)
+	}
+	return n, nil
+}

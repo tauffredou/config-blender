@@ -80,7 +80,8 @@ Spec: <the agreed behaviour: rules, edge cases, wording of user-facing text,
   scope>
 Area: <packages / files / views involved>
 Branch: feat/<slug> or fix/<slug>. First `git fetch origin main`, then base
-  the branch on `origin/main` (not on the local `main`). Never commit on main.
+  the branch on `origin/main` (not on the local `main`). Never commit on main
+  (a committed hook refuses it, see `docs/checks.md`).
 Human check: yes | no
 Rules: follow CLAUDE.md. Go through `task` (a fresh worktree has no built
   webui: run `task webui:build` once, or raw `go build/test/vet` fail on the
@@ -99,7 +100,8 @@ Rules: follow CLAUDE.md. Go through `task` (a fresh worktree has no built
   Recipe DB.
 Done when: `task check` is green, the change is verified in the browser when
   visible in the webui, the PR against main is open with a clear description,
-  and its checks (if the repo has CI by then) are green. Do not merge.
+  and its CI run is green (`gh pr checks <n>`; fix it if it fails). Do not
+  merge.
 If blocked on a product or design decision: message the orchestrator with ONE
   precise question and the options you see, then wait. Do not guess.
 Friction note: end your final report with three short lines. Slowed me down:
@@ -129,14 +131,19 @@ another spec. Handle it briefly and return to the spec in progress.
 
 ## Verify (a child's report is not proof)
 
-The repo has **no CI workflow yet** (no `.github/workflows`): until one
-exists, the child's `task check` is the only automated bar, so verify harder.
+CI (`.github/workflows/ci.yml`) runs on every PR against `main`: the same
+tasks as `task check`, plus `-race` on the tests (see `docs/checks.md`). A
+green CI run on the PR's head commit is part of the bar, and it is the proof:
+the child's own "check is green" is not.
 
 For each finished child, check yourself:
 
 - `gh pr view <n> --json state,mergeable,statusCheckRollup,files`: files match
-  the area in the brief, nothing unrelated; checks green when there are any.
-- While there is no CI: run `task check` yourself in the child's worktree
+  the area in the brief, nothing unrelated; the `CI` check is green on the
+  head commit (pending: wait for it; red: send it back to the child).
+- No need to re-run `task check` by hand when CI ran on the PR. Only when it
+  did not run (no check in the rollup, e.g. a workflow problem): run
+  `task check` yourself in the child's worktree
   (`git -C <worktree> status --short` must be empty first) and report the
   real result.
 - Skim the diff for scope creep, for a contract change the brief did not
@@ -148,9 +155,9 @@ For each finished child, check yourself:
 
 ## Validate, then merge on the user's word
 
-A PR is **validated** when `task check` is green (and CI, once it exists), it
-is mergeable, the diff skim is clean and, for a human check "yes", the user
-has said "valide".
+A PR is **validated** when its CI run is green on the head commit, it is
+mergeable, the diff skim is clean and, for a human check "yes", the user has
+said "valide".
 
 Merge only when the user says so for that PR ("merge #7", "merge les PR
 validées"): their word is the authorization, nothing else is. One PR at a
@@ -164,7 +171,7 @@ merging). For each:
    another worktree, the merge still landed: delete the remote branch by hand.
 3. `git fetch origin main`, then check the remaining open child PRs: a
    conflict goes to the child that owns it via `SendMessage`, and the next
-   merge waits for its fix and a green `task check`.
+   merge waits for its fix and a green CI run.
 
 Nothing deploys on merge. Never push a child's branch, never turn on the
 repository's auto-merge.

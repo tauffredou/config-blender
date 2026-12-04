@@ -17,9 +17,15 @@ Go code point back to specific sections (e.g. `CONCEPTION.md section 5.3`, `docs
 Build orchestration is [Task](https://taskfile.dev) (`Taskfile.yml`), not Make — `task --list-all` (or
 just `task`) lists everything.
 
-- `task check` — build + vet + test; run before committing.
+- `task check` — fmt + build + vet + test; run before committing. It mirrors CI
+  (`.github/workflows/ci.yml`, which calls the same tasks) minus `-race` — see
+  [docs/checks.md](docs/checks.md) for what each check runs and for the Claude Code hooks.
+- `task fmt` / `task fmt:fix` — fail (listing the files) if a tracked Go file is not gofmt-formatted /
+  rewrite them.
 - `task test` — Go test suite (`go test ./...`). For a single package/test:
   `go test ./resolve/... -run TestName` (webui must be built first, see gotcha below).
+- `task test:race` — `go test -race ./...`; on demand (CI runs it on every PR), run it when you touch
+  concurrency.
 - `task vet` — `go vet ./...`.
 - `task build` — builds `manager`, `server`, `configblender` CLI binaries into `bin/`.
 - `task dev:server` — runs the central service locally against a scratch Recipe DB at

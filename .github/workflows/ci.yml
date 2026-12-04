@@ -1,0 +1,59 @@
+# CI: the same checks as `task check`, plus the race detector on the tests.
+# Every step calls a Taskfile task so local and CI cannot drift; see
+# docs/checks.md. No Docker build, no kind cluster, no deploy, no secrets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Keep in sync with the Task version used locally (`task --version`).
+  TASK_VERSION: v3.52.0
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: webui/.nvmrc
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+
+      - name: Install Task
+        run: go install github.com/go-task/task/v3/cmd/task@${TASK_VERSION}
+
+      - name: gofmt (task fmt)
+        run: task fmt
+
+      # Must come before any Go step: internal/centralserver does `//go:embed ui`.
+      - name: webui install + build (task webui:build)
+        run: task webui:build
+
+      - name: go vet (task vet)
+        run: task vet
+
+      - name: build binaries (task build)
+        run: task build
+
+      # The one CI-only addition: `task check` runs the tests without -race.
+      - name: go test -race (task test:race)
+        run: task test:race

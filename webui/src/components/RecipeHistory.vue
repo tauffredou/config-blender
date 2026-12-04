@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { api } from "@/lib/api"
+import { notifyError } from "@/lib/notify"
 import { diffLines, type DiffOp } from "@/lib/diff"
 import type { RecipeSpec, VersionEntry } from "@/lib/types"
 import { useAuth } from "@/composables/useAuth"
@@ -45,7 +46,7 @@ async function load() {
     const data = await api.listVersions(props.name)
     versions.value = data.versions.slice().reverse()
   } catch (e) {
-    toast.error("Erreur de chargement de l'historique", { description: (e as Error).message })
+    notifyError("Erreur de chargement de l'historique", e)
   }
 }
 watch(() => props.name, load, { immediate: true })
@@ -56,7 +57,7 @@ async function compareToLatest(version: number) {
     diff.value = diffLines(JSON.stringify(old, null, 2), JSON.stringify(props.latestSpec, null, 2))
     diffFromVersion.value = version
   } catch (e) {
-    toast.error("Erreur de comparaison", { description: (e as Error).message })
+    notifyError("Erreur de comparaison", e)
   }
 }
 
@@ -75,7 +76,7 @@ async function confirmRollback() {
     emit("rolledBack")
     load()
   } catch (e) {
-    toast.error("Échec du rollback", { description: (e as Error).message })
+    notifyError("Échec du rollback", e)
   }
 }
 </script>

@@ -15,6 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { api } from "@/lib/api"
+import { notifyError } from "@/lib/notify"
 import type { Credentials, SourceConfig } from "@/lib/types"
 import { useAuth } from "@/composables/useAuth"
 
@@ -68,7 +69,7 @@ async function load() {
     const data = await api.listSources()
     sources.value = data.sources
   } catch (e) {
-    toast.error("Erreur de chargement des sources", { description: (e as Error).message })
+    notifyError("Erreur de chargement des sources", e)
   } finally {
     loading.value = false
   }
@@ -94,7 +95,7 @@ async function test() {
       toast.error("Échec de la connexion", { description: result.error || "raison inconnue" })
     }
   } catch (e) {
-    toast.error("Échec de la connexion", { description: (e as Error).message })
+    notifyError("Échec de la connexion", e)
   } finally {
     testing.value = false
   }
@@ -115,7 +116,7 @@ async function add() {
     clearCredentialFields()
     await load()
   } catch (e) {
-    toast.error("Échec de l'enregistrement", { description: (e as Error).message })
+    notifyError("Échec de l'enregistrement", e)
   } finally {
     adding.value = false
   }
@@ -128,7 +129,7 @@ async function remove(name: string) {
     toast.success(`Source « ${name} » supprimée.`)
     await load()
   } catch (e) {
-    toast.error("Échec de la suppression", { description: (e as Error).message })
+    notifyError("Échec de la suppression", e)
   }
 }
 </script>

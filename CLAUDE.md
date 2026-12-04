@@ -73,10 +73,12 @@ ConfigMap → pod. Secrets (Vault) are a stated non-goal for now — not connect
 - **`api/v1alpha1`** — the `ConfigBlend` CRD Go types (mirrored in `deploy/crd/configblend.yaml`).
 - **`internal/controller`** + **`cmd/manager`** — the per-cluster controller: reconciles `ConfigBlend` →
   `ConfigMap` (ESO-style), resolving via a `RecipeResolver` that can be local or remote (network to the
-  central service). Tested against both a fake client and a real kind cluster.
+  central service, authenticated by a service-account API key in `CONFIGBLENDER_API_KEY`, optional
+  `--central-ca` for a private CA). Tested against both a fake client and a real kind cluster.
 - **`internal/centralapi`** / **`internal/centralserver`** / **`internal/centralclient`** + `cmd/server`
-  — the central service: Recipe DB + Git + Starlark resolution behind an HTTP API. Public reads,
-  role-gated writes: accounts (`internal/userdb`, role one of `admin`/`source-manager`/`contributor`/
+  — the central service: Recipe DB + Git + Starlark resolution behind an HTTP API (optionally HTTPS:
+  `--tls-cert`/`--tls-key`). Every `/v1` call needs an identity — reads open to any role, writes
+  role-gated: accounts (`internal/userdb`, role one of `admin`/`source-manager`/`contributor`/
   `read`) — human (username/password, session cookie) or service (API key, `Authorization: Bearer`
   per request, no session — the Vault-token idiom for CI/scripts). No shared break-glass credential;
   every identity is a named account. Which role may do what is decided by `internal/authz` — a Rego

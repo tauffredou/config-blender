@@ -32,7 +32,7 @@ import (
 	"configblender/resolve"
 )
 
-// policy is the one Rego-evaluated authorization decision for every write
+// policy is the one Rego-evaluated authorization decision for every gated
 // endpoint (internal/authz), compiled once from an embedded, static
 // policy.rego — a compile failure here means policy.rego itself doesn't
 // parse, a programming error caught by the package's own tests, not a
@@ -73,9 +73,10 @@ type Store interface {
 	Ping() error
 }
 
-// Server exposes Store over HTTP, plus the embedded UI (ui.go). Reads are
-// unauthenticated; writes are role-gated (internal/userdb.Role) behind an
-// identity presented either as a session cookie obtained from
+// Server exposes Store over HTTP, plus the embedded UI (ui.go). Every /v1
+// data endpoint requires an identity — reads are open to any role
+// (authz.ActionRead), writes are role-gated (internal/userdb.Role) —
+// presented either as a session cookie obtained from
 // POST centralapi.LoginPath (a human account, the webui) or
 // `Authorization: Bearer <api-key>` (a service account,
 // docs/05-recipe-and-crd.md §5.3ter — this reopens the earlier "GitOps
@@ -83,7 +84,11 @@ type Store interface {
 // edit/rollback flow: only the Recipe *structure* is affected, layer
 // *content* stays Git-sourced and PR-reviewable regardless). There is no
 // shared break-glass credential: every identity is a named account, human
-// or service, in internal/userdb.
+// or service, in internal/userdb. What stays open without an identity:
+// login/logout/session (how an identity is obtained and inspected), the
+// health/readiness/metrics probes, and the embedded webui's static files
+// (which contain no data — the UI shows a login screen until
+// centralapi.SessionPath says the browser is authenticated).
 type Server struct {
 	store   Store
 	session *sessionSigner
@@ -121,16 +126,16 @@ func New(store Store, opts ...Option) *Server {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+centralapi.ResolvePath, s.handleResolve)
+	mux.HandleFunc("GET "+centralapi.ResolvePath, s.requireAction(authz.ActionRead)(s.handleResolve))
 	mux.HandleFunc("PUT "+centralapi.RecipesPath+"/{name}", s.requireAction(authz.ActionRecipesWrite)(s.handlePutRecipe))
 	mux.HandleFunc("POST "+centralapi.RecipesPath+"/{name}/rollback", s.requireAction(authz.ActionRecipesWrite)(s.handleRollback))
-	mux.HandleFunc("GET "+centralapi.RecipesPath+"/{name}", s.handleGetRecipe)
-	mux.HandleFunc("GET "+centralapi.RecipesPath+"/{name}/versions/{version}", s.handleGetRecipeVersion)
-	mux.HandleFunc("GET "+centralapi.RecipesPath+"/{name}/versions", s.handleListVersions)
-	mux.HandleFunc("GET "+centralapi.RecipesPath, s.handleListRecipes)
+	mux.HandleFunc("GET "+centralapi.RecipesPath+"/{name}", s.requireAction(authz.ActionRead)(s.handleGetRecipe))
+	mux.HandleFunc("GET "+centralapi.RecipesPath+"/{name}/versions/{version}", s.requireAction(authz.ActionRead)(s.handleGetRecipeVersion))
+	mux.HandleFunc("GET "+centralapi.RecipesPath+"/{name}/versions", s.requireAction(authz.ActionRead)(s.handleListVersions))
+	mux.HandleFunc("GET "+centralapi.RecipesPath, s.requireAction(authz.ActionRead)(s.handleListRecipes))
 	mux.HandleFunc("PUT "+centralapi.SourcesPath+"/{name}", s.requireAction(authz.ActionSourcesWrite)(s.handlePutSource))
 	mux.HandleFunc("DELETE "+centralapi.SourcesPath+"/{name}", s.requireAction(authz.ActionSourcesWrite)(s.handleDeleteSource))
-	mux.HandleFunc("GET "+centralapi.SourcesPath, s.handleListSources)
+	mux.HandleFunc("GET "+centralapi.SourcesPath, s.requireAction(authz.ActionRead)(s.handleListSources))
 	mux.HandleFunc("POST "+centralapi.TestConnectionPath, s.requireAction(authz.ActionSourcesWrite)(s.handleTestConnection))
 	mux.HandleFunc("GET "+centralapi.UsersPath, s.requireAction(authz.ActionUsersManage)(s.handleListUsers))
 	mux.HandleFunc("POST "+centralapi.UsersPath, s.requireAction(authz.ActionUsersManage)(s.handleCreateUser))
@@ -242,7 +247,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   int(sessionTTL.Seconds()),
 		HttpOnly: true,
-		Secure:   r.TLS != nil,
+		// Secure whenever this request arrived over HTTPS (cmd/server
+		// --tls-cert/--tls-key): the browser then never sends the cookie
+		// over plain HTTP. Not set on plain HTTP, or a local dev login
+		// (task dev:server) would set a cookie the browser refuses to
+		// send back.
+		Secure: r.TLS != nil,
 		// Strict, not Lax: this cookie only ever needs to accompany
 		// same-origin requests the webui itself makes (it's served by this
 		// same process) — there is no legitimate cross-site navigation

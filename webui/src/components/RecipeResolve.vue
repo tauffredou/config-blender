@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
-import { toast } from "vue-sonner"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { api } from "@/lib/api"
+import { notifyError } from "@/lib/notify"
 import { layerColorMap } from "@/lib/layerColor"
 import ExplainNode from "@/components/ExplainNode.vue"
 import type { ResolveResponse } from "@/lib/types"
@@ -25,7 +25,7 @@ async function resolve() {
   try {
     result.value = await api.resolve(props.name)
   } catch (e) {
-    toast.error("Échec de la résolution", { description: (e as Error).message })
+    notifyError("Échec de la résolution", e)
   } finally {
     loading.value = false
   }

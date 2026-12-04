@@ -8,6 +8,11 @@ import "time"
 
 // ResolvePath is the endpoint a controller calls to resolve a named
 // Recipe; the name is passed as the "recipe" query parameter.
+//
+// Like every path in this package except LoginPath, LogoutPath and
+// SessionPath, it requires an identity (a session cookie or
+// `Authorization: Bearer <api-key>`) and answers 401 without one — reads
+// are open to any role, writes are role-gated (internal/authz).
 const ResolvePath = "/v1/resolve"
 
 // LoginPath, LogoutPath and SessionPath implement session-based auth for

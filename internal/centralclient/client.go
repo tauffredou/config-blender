@@ -9,11 +9,15 @@ package centralclient
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 
@@ -40,10 +44,62 @@ func New(baseURL string, httpClient *http.Client) *Client {
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: httpClient}
 }
 
+// APIKeyEnv names the environment variable holding a service account's API
+// key (docs/05-recipe-and-crd.md §5.3ter), read by both callers of this
+// package that talk to a remote central service: the CLI
+// (internal/cli) and the per-cluster controller (cmd/manager). An
+// environment variable rather than a flag, so the key stays out of shell
+// history and the process list, and can come from a Kubernetes Secret.
+const APIKeyEnv = "CONFIGBLENDER_API_KEY"
+
+// ErrUnauthenticated is wrapped by every error this client returns for a
+// 401 from the central service: no API key was sent, or the one sent is
+// unknown or revoked. Callers test for it with errors.Is to tell the user
+// how to fix it (the CLI names APIKeyEnv).
+var ErrUnauthenticated = errors.New("authentication to the central service failed: API key missing, unknown or revoked")
+
+// statusError builds the error for an unexpected status: op says what was
+// being attempted (`resolving "x"`), the body is the server's (safe,
+// user-facing) message.
+func statusError(op string, resp *http.Response) error {
+	body, _ := io.ReadAll(resp.Body)
+	msg := strings.TrimSpace(string(body))
+	if resp.StatusCode == http.StatusUnauthorized {
+		return fmt.Errorf("centralclient: %s: %w (central service returned 401: %s)", op, ErrUnauthenticated, msg)
+	}
+	return fmt.Errorf("centralclient: %s: central service returned %d: %s", op, resp.StatusCode, msg)
+}
+
+// NewHTTPClient returns the *http.Client to pass to New for a central
+// service reached over HTTPS with a certificate signed by a private CA:
+// the PEM certificates in caFile are trusted in addition to the system
+// roots — verification stays on, there is deliberately no way to skip it.
+// An empty caFile returns nil (New then uses http.DefaultClient, system
+// roots only).
+func NewHTTPClient(caFile string) (*http.Client, error) {
+	if caFile == "" {
+		return nil, nil
+	}
+	pem, err := os.ReadFile(caFile)
+	if err != nil {
+		return nil, fmt.Errorf("centralclient: reading CA file: %w", err)
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("centralclient: CA file %s holds no PEM certificate", caFile)
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	return &http.Client{Transport: transport}, nil
+}
+
 // WithToken sets the bearer token sent on every call — a service
-// account's API key, which the central service requires on writes
-// (docs/05-recipe-and-crd.md §5.3bis/§5.3ter). Reads (Get, List,
-// Resolve...) don't need it.
+// account's API key. The central service requires one on every /v1 call,
+// reads included (docs/05-recipe-and-crd.md §5.3ter); a 401 comes back
+// as an error wrapping ErrUnauthenticated.
 func (c *Client) WithToken(token string) *Client {
 	c.token = token
 	return c
@@ -78,8 +134,7 @@ func (c *Client) Resolve(ctx context.Context, name string) (*resolve.Result, err
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("centralclient: resolving %q: central service returned %d: %s", name, resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, statusError(fmt.Sprintf("resolving %q", name), resp)
 	}
 
 	var payload centralapi.ResolveResponse
@@ -111,8 +166,7 @@ func (c *Client) Put(ctx context.Context, spec *recipe.Spec) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusNoContent {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("centralclient: putting %q: central service returned %d: %s", spec.Name, resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return statusError(fmt.Sprintf("putting %q", spec.Name), resp)
 	}
 	return nil
 }
@@ -136,8 +190,7 @@ func (c *Client) Rollback(ctx context.Context, name string, version int) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusNoContent {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("centralclient: rolling back %q to version %d: central service returned %d: %s", name, version, resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return statusError(fmt.Sprintf("rolling back %q to version %d", name, version), resp)
 	}
 	return nil
 }
@@ -153,8 +206,7 @@ func (c *Client) Get(ctx context.Context, name string) (*recipe.Spec, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("centralclient: getting %q: central service returned %d: %s", name, resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, statusError(fmt.Sprintf("getting %q", name), resp)
 	}
 
 	var spec recipe.Spec
@@ -176,8 +228,7 @@ func (c *Client) GetVersion(ctx context.Context, name string, version int) (*rec
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("centralclient: getting %q version %d: central service returned %d: %s", name, version, resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, statusError(fmt.Sprintf("getting %q version %d", name, version), resp)
 	}
 
 	var spec recipe.Spec
@@ -198,8 +249,7 @@ func (c *Client) ListVersions(ctx context.Context, name string) ([]recipedb.Vers
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("centralclient: listing versions of %q: central service returned %d: %s", name, resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, statusError(fmt.Sprintf("listing versions of %q", name), resp)
 	}
 
 	var payload centralapi.ListVersionsResponse
@@ -222,8 +272,7 @@ func (c *Client) List(ctx context.Context) ([]string, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("centralclient: listing recipes: central service returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, statusError("listing recipes", resp)
 	}
 
 	var payload centralapi.ListRecipesResponse
@@ -242,8 +291,7 @@ func (c *Client) ListSources(ctx context.Context) ([]gitsourcedb.GitSource, erro
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("centralclient: listing sources: central service returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, statusError("listing sources", resp)
 	}
 
 	var payload centralapi.ListSourcesResponse
@@ -280,8 +328,7 @@ func (c *Client) PutSource(ctx context.Context, name string, src *gitsourcedb.Gi
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusNoContent {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("centralclient: putting source %q: central service returned %d: %s", name, resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return statusError(fmt.Sprintf("putting source %q", name), resp)
 	}
 	return nil
 }
@@ -303,8 +350,7 @@ func (c *Client) DeleteSource(ctx context.Context, name string) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusNoContent {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("centralclient: deleting source %q: central service returned %d: %s", name, resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return statusError(fmt.Sprintf("deleting source %q", name), resp)
 	}
 	return nil
 }
@@ -331,8 +377,7 @@ func (c *Client) TestSourceConnection(ctx context.Context, repo string, auth *gi
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("centralclient: testing connection to %q: central service returned %d: %s", repo, resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return statusError(fmt.Sprintf("testing connection to %q", repo), resp)
 	}
 	var result centralapi.TestConnectionResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {

@@ -22,6 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { api } from "@/lib/api"
+import { notifyError } from "@/lib/notify"
 import type { Role, User } from "@/lib/types"
 import { useAuth } from "@/composables/useAuth"
 
@@ -60,7 +61,7 @@ async function copyKey() {
     await navigator.clipboard.writeText(revealedKey.value.apiKey)
     toast.success("Clé copiée dans le presse-papiers.")
   } catch (e) {
-    toast.error("Échec de la copie", { description: (e as Error).message })
+    notifyError("Échec de la copie", e)
   }
 }
 
@@ -70,7 +71,7 @@ async function load() {
     const data = await api.listUsers()
     users.value = data.users
   } catch (e) {
-    toast.error("Erreur de chargement des utilisateurs", { description: (e as Error).message })
+    notifyError("Erreur de chargement des utilisateurs", e)
   } finally {
     loading.value = false
   }
@@ -87,7 +88,7 @@ async function changeRole(user: User, role: Role) {
     toast.success(`Rôle de « ${user.username} » mis à jour.`)
   } catch (e) {
     user.role = previous
-    toast.error("Échec de la mise à jour du rôle", { description: (e as Error).message })
+    notifyError("Échec de la mise à jour du rôle", e)
   } finally {
     updatingRole.value[user.username] = false
   }
@@ -101,7 +102,7 @@ async function remove(user: User) {
     toast.success(`Compte « ${user.username} » supprimé.`)
     await load()
   } catch (e) {
-    toast.error("Échec de la suppression", { description: (e as Error).message })
+    notifyError("Échec de la suppression", e)
   } finally {
     deleting.value[user.username] = false
   }
@@ -114,7 +115,7 @@ async function rotate(user: User) {
     revealedKey.value = { username: user.username, apiKey: result.apiKey }
     toast.success(`Clé de « ${user.username} » régénérée — l'ancienne est immédiatement invalide.`)
   } catch (e) {
-    toast.error("Échec de la rotation", { description: (e as Error).message })
+    notifyError("Échec de la rotation", e)
   } finally {
     rotating.value[user.username] = false
   }
@@ -139,7 +140,7 @@ async function add() {
     newRole.value = "contributor"
     await load()
   } catch (e) {
-    toast.error("Échec de la création", { description: (e as Error).message })
+    notifyError("Échec de la création", e)
   } finally {
     adding.value = false
   }

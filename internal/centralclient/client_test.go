@@ -95,7 +95,7 @@ func newTestServer(t *testing.T) *httptest.Server {
 
 func TestClient_Resolve(t *testing.T) {
 	srv := newTestServer(t)
-	client := centralclient.New(srv.URL, nil)
+	client := centralclient.New(srv.URL, nil).WithToken(testAPIKey)
 
 	result, err := client.Resolve(context.Background(), "my-app-recipe")
 	if err != nil {
@@ -125,7 +125,7 @@ func TestClient_Resolve(t *testing.T) {
 
 func TestClient_Resolve_UnknownRecipe(t *testing.T) {
 	srv := newTestServer(t)
-	client := centralclient.New(srv.URL, nil)
+	client := centralclient.New(srv.URL, nil).WithToken(testAPIKey)
 
 	if _, err := client.Resolve(context.Background(), "does-not-exist"); err == nil {
 		t.Fatal("Resolve: expected an error for an unknown recipe, got nil")
@@ -134,7 +134,7 @@ func TestClient_Resolve_UnknownRecipe(t *testing.T) {
 
 func TestClient_Get(t *testing.T) {
 	srv := newTestServer(t)
-	client := centralclient.New(srv.URL, nil)
+	client := centralclient.New(srv.URL, nil).WithToken(testAPIKey)
 
 	spec, err := client.Get(context.Background(), "my-app-recipe")
 	if err != nil {
@@ -147,7 +147,7 @@ func TestClient_Get(t *testing.T) {
 
 func TestClient_Get_UnknownRecipe(t *testing.T) {
 	srv := newTestServer(t)
-	client := centralclient.New(srv.URL, nil)
+	client := centralclient.New(srv.URL, nil).WithToken(testAPIKey)
 
 	if _, err := client.Get(context.Background(), "does-not-exist"); err == nil {
 		t.Fatal("Get: expected an error for an unknown recipe, got nil")
@@ -156,7 +156,7 @@ func TestClient_Get_UnknownRecipe(t *testing.T) {
 
 func TestClient_List(t *testing.T) {
 	srv := newTestServer(t)
-	client := centralclient.New(srv.URL, nil)
+	client := centralclient.New(srv.URL, nil).WithToken(testAPIKey)
 
 	names, err := client.List(context.Background())
 	if err != nil {
@@ -169,7 +169,7 @@ func TestClient_List(t *testing.T) {
 
 func TestClient_ListVersions(t *testing.T) {
 	srv := newTestServer(t)
-	client := centralclient.New(srv.URL, nil)
+	client := centralclient.New(srv.URL, nil).WithToken(testAPIKey)
 
 	versions, err := client.ListVersions(context.Background(), "my-app-recipe")
 	if err != nil {
@@ -185,7 +185,7 @@ func TestClient_ListVersions(t *testing.T) {
 
 func TestClient_GetVersion(t *testing.T) {
 	srv := newTestServer(t)
-	client := centralclient.New(srv.URL, nil)
+	client := centralclient.New(srv.URL, nil).WithToken(testAPIKey)
 
 	v1, err := client.GetVersion(context.Background(), "my-app-recipe", 1)
 	if err != nil {
@@ -206,7 +206,7 @@ func TestClient_GetVersion(t *testing.T) {
 
 func TestClient_GetVersion_Unknown(t *testing.T) {
 	srv := newTestServer(t)
-	client := centralclient.New(srv.URL, nil)
+	client := centralclient.New(srv.URL, nil).WithToken(testAPIKey)
 
 	if _, err := client.GetVersion(context.Background(), "my-app-recipe", 99); err == nil {
 		t.Fatal("GetVersion: expected an error for an unknown version, got nil")
@@ -292,7 +292,7 @@ func TestClient_Rollback_WithoutToken(t *testing.T) {
 
 func TestClient_ListSources(t *testing.T) {
 	srv := newTestServer(t)
-	client := centralclient.New(srv.URL, nil)
+	client := centralclient.New(srv.URL, nil).WithToken(testAPIKey)
 
 	sources, err := client.ListSources(context.Background())
 	if err != nil {

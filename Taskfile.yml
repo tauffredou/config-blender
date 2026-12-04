@@ -43,8 +43,8 @@ tasks:
       - ../internal/centralserver/ui/index.html
     cmds:
       - npm run build
-      # TEMPORARY (guard proof, reverted in the next commit): dirty a tracked file.
-      - echo "dirtied by webui:build" >> ../README.md
+      # TEMPORARY (guard proof, reverted in the next commit): dirty a tracked file (CLAUDE.md).
+      - echo "dirtied by webui:build" >> ../CLAUDE.md
 
   webui:dev:
     desc: Run the webui dev server (Vite) with hot reload against a running dev:server

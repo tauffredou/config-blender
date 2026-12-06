@@ -70,7 +70,7 @@ func TestBackup_ConsistentUnderConcurrentWrites(t *testing.T) {
 				// Three versions each, version v has v (empty) layers.
 				for v := 1; v <= 3; v++ {
 					spec := &recipe.Spec{Layers: make([]recipe.LayerSpec, v)}
-					if err := store.Put(ctx, name, spec); err != nil {
+					if err := store.Put(ctx, name, spec, "test"); err != nil {
 						t.Errorf("Put(%s): %v", name, err)
 						return
 					}
@@ -264,9 +264,9 @@ func fixtureStore(t *testing.T, path string) *recipesource.Store {
 	t.Helper()
 	ctx := context.Background()
 	store := openStore(t, path)
-	store.Put(ctx, "app", &recipe.Spec{})
-	store.Put(ctx, "app", &recipe.Spec{})
-	store.Put(ctx, "other", &recipe.Spec{})
+	store.Put(ctx, "app", &recipe.Spec{}, "test")
+	store.Put(ctx, "app", &recipe.Spec{}, "test")
+	store.Put(ctx, "other", &recipe.Spec{}, "test")
 	store.PutSource(ctx, "repo", &gitsourcedb.GitSource{Repo: "https://example.com/r.git", Auth: &gitsourcedb.Credentials{Username: "u", Password: "s3cret-token"}})
 	if err := store.CreateUser(ctx, "alice", "alice-password", userdb.RoleAdmin); err != nil {
 		t.Fatal(err)

@@ -39,14 +39,24 @@ var (
 // VersionInfo is one entry in a Recipe's history, without the Spec body —
 // what ListVersions returns to let a caller pick a version before fetching
 // it in full via GetVersion.
+//
+// Author is who wrote the version (docs/05-recipe-and-crd.md §5.2): the
+// account username for a write through the central service, `local:<OS
+// user>` for a local CLI write. Empty for versions written before
+// attribution existed — those are kept as they are, nothing is invented.
 type VersionInfo struct {
 	Version   int
 	UpdatedAt time.Time
+	Author    string
 }
 
+// versionedSpec is the stored form of one version. Author is omitted from
+// the JSON when empty, so records written before it existed and records
+// written now decode the same way.
 type versionedSpec struct {
 	Spec      recipe.Spec
 	UpdatedAt time.Time
+	Author    string `json:",omitempty"`
 }
 
 // Store persists recipe.Spec values, keyed by name, with full version
@@ -102,8 +112,9 @@ func versionFromKey(k []byte) int {
 }
 
 // Put creates or replaces the Recipe spec named spec.Name, recording it as
-// a new version (the latest) rather than overwriting history.
-func (s *Store) Put(spec *recipe.Spec) error {
+// a new version (the latest) rather than overwriting history, attributed
+// to author (see VersionInfo.Author).
+func (s *Store) Put(spec *recipe.Spec, author string) error {
 	if spec.Name == "" {
 		return errors.New("recipedb: recipe name is required")
 	}
@@ -125,7 +136,7 @@ func (s *Store) Put(spec *recipe.Spec) error {
 		if lastKey, _ := nameVersions.Cursor().Last(); lastKey != nil {
 			next = versionFromKey(lastKey) + 1
 		}
-		vdata, err := json.Marshal(versionedSpec{Spec: *spec, UpdatedAt: time.Now().UTC()})
+		vdata, err := json.Marshal(versionedSpec{Spec: *spec, UpdatedAt: time.Now().UTC(), Author: author})
 		if err != nil {
 			return err
 		}
@@ -184,7 +195,7 @@ func (s *Store) ListVersions(name string) ([]VersionInfo, error) {
 			if err := json.Unmarshal(v, &vs); err != nil {
 				return err
 			}
-			out = append(out, VersionInfo{Version: versionFromKey(k), UpdatedAt: vs.UpdatedAt})
+			out = append(out, VersionInfo{Version: versionFromKey(k), UpdatedAt: vs.UpdatedAt, Author: vs.Author})
 			return nil
 		})
 	})
@@ -196,13 +207,15 @@ func (s *Store) ListVersions(name string) ([]VersionInfo, error) {
 
 // Rollback restores an old version of a Recipe by writing its content
 // again as a new version (Vault-style: history is never rewritten, a
-// rollback is itself a new, auditable version).
-func (s *Store) Rollback(name string, version int) error {
+// rollback is itself a new, auditable version). The new version is
+// attributed to author, the one performing the rollback — not to the
+// author of the version restored.
+func (s *Store) Rollback(name string, version int, author string) error {
 	spec, err := s.GetVersion(name, version)
 	if err != nil {
 		return fmt.Errorf("recipedb: rolling back %q to version %d: %w", name, version, err)
 	}
-	return s.Put(spec)
+	return s.Put(spec, author)
 }
 
 // Delete removes the Recipe spec named name and its version history.

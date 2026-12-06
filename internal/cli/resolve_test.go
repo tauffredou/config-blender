@@ -70,7 +70,7 @@ func TestResolveRecipe(t *testing.T) {
 			{Name: "base", Type: recipe.LayerStatic, Source: recipe.LayerSource{SourceRef: "repo", Path: "base.yaml", Ref: "master"}},
 			{Name: "env", Type: recipe.LayerStatic, Source: recipe.LayerSource{SourceRef: "repo", Path: "env.yaml", Ref: "master"}},
 		},
-	})
+	}, "test")
 	if err != nil {
 		t.Fatalf("Put: %v", err)
 	}

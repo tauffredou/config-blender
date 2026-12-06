@@ -47,7 +47,7 @@ Go module (`configblender`): resolution engine, Recipe → Git → database chai
 | `internal/gitsourcedb` | Registry of preconfigured Git sources (`{name, repo, auth}`) that a layer references by name instead of an inline repo URL | Done, tested |
 | `recipedb` | Recipe storage (bbolt), versioned Vault-KV-v2-style (`Put`/`GetVersion`/`ListVersions`/`Rollback`) | Done, tested |
 | `internal/recipesource` | Persistent Recipe+sources+Git store (one shared bbolt file), used by the CLI and the central service | Done, tested |
-| `internal/cli` + `cmd/configblender` | CLI binary `put`/`rollback`/`list`/`get`/`history`/`resolve`/`explain`/`source`, local (`--db`) or via the central service (`--central-url`) | Done, tested, validated end to end |
+| `internal/cli` + `cmd/configblender` | CLI binary `put`/`rollback`/`list`/`get`/`history`/`resolve`/`explain`/`source`/`backup`/`restore --check`, local (`--db`) or via the central service (`--central-url`) | Done, tested, validated end to end |
 | `api/v1alpha1` | Go types for the `ConfigBlend` CRD (+ `deploy/crd/configblend.yaml`) | Done |
 | `internal/controller` + `cmd/manager` | Lightweight per-cluster controller (ConfigBlend → ConfigMap, ESO-style), resolution via `RecipeResolver` (local or network) | Done, tested (fake client **and** real kind cluster) |
 | `internal/centralapi`/`centralserver`/`centralclient` + `cmd/server` | Central service (Recipe DB + Git-source registry + Starlark), authenticated reads (any role) + role-gated writes via per-account RBAC, optional HTTPS (`internal/userdb`: human session login or service-account API key) | Done, tested (including a real network round trip in-cluster) |

@@ -86,6 +86,8 @@ account. --central-ca trusts a private CA (PEM), on top of the system roots, for
 
 put and rollback are local only: for v1, creating or changing a Recipe is GitOps, not a network call.
 Every put is versioned (Vault-KV-v2-style); use history/get --version to inspect and rollback to revert.
+history prints version, date and author: the account for a write through the central service,
+local:<OS user> for a local put/rollback, "—" for a version written before authors were recorded.
 
 A layer's source is a reference to a preconfigured Git source (see "source" above), not a raw repo
 URL — register a source once, then point layers at it by name. A source's credentials, if the repo is
@@ -180,7 +182,7 @@ func runHistory(args []string) error {
 		return err
 	}
 	for _, v := range versions {
-		fmt.Printf("%d\t%s\n", v.Version, v.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"))
+		fmt.Printf("%d\t%s\t%s\n", v.Version, v.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"), cli.DisplayAuthor(v.Author))
 	}
 	return nil
 }

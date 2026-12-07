@@ -151,9 +151,16 @@ type ListRecipesResponse struct {
 
 // VersionEntry is one entry in a Recipe's version history, without the
 // Spec body (mirrors recipedb.VersionInfo).
+//
+// Author is who wrote the version, decided server-side from the
+// authenticated identity: the account username for a write through this
+// API, `local:<OS user>` for a local CLI write (`configblender put --db`).
+// It is omitted from the JSON (absent, not "") for versions written before
+// attribution existed.
 type VersionEntry struct {
 	Version   int       `json:"version"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	Author    string    `json:"author,omitempty"`
 }
 
 // ListVersionsResponse is the JSON body of a successful version-history call.

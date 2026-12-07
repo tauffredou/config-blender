@@ -79,13 +79,13 @@ func newTestServer(t *testing.T) *httptest.Server {
 			{Name: "base", Type: recipe.LayerStatic, Source: recipe.LayerSource{SourceRef: "repo", Path: "base.yaml", Ref: "master"}},
 		},
 	}
-	if err := store.Put(ctx, spec.Name, spec); err != nil {
+	if err := store.Put(ctx, spec.Name, spec, "seed"); err != nil {
 		t.Fatalf("Put (v1): %v", err)
 	}
 	// A second version (layers untouched) so version-history tests have
 	// something to list beyond a single entry.
 	spec.MergePolicy = []recipe.MergeRule{{Path: "items", Strategy: recipe.StrategyUnion}}
-	if err := store.Put(ctx, spec.Name, spec); err != nil {
+	if err := store.Put(ctx, spec.Name, spec, "seed"); err != nil {
 		t.Fatalf("Put (v2): %v", err)
 	}
 
@@ -181,6 +181,9 @@ func TestClient_ListVersions(t *testing.T) {
 	}
 	if versions[0].UpdatedAt.IsZero() {
 		t.Error("ListVersions[0].UpdatedAt is zero, want a timestamp")
+	}
+	if versions[0].Author != "seed" {
+		t.Errorf("ListVersions[0].Author = %q, want %q", versions[0].Author, "seed")
 	}
 }
 
@@ -279,6 +282,10 @@ func TestClient_Rollback(t *testing.T) {
 	}
 	if len(versions) != 3 {
 		t.Fatalf("ListVersions = %+v, want 3 versions after rollback (history is never rewritten)", versions)
+	}
+	// The rollback is the calling account's version, not the restored one's author.
+	if versions[2].Author != "test-client" {
+		t.Errorf("rollback version Author = %q, want %q", versions[2].Author, "test-client")
 	}
 }
 

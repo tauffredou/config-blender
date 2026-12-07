@@ -297,7 +297,7 @@ func PutRecipe(dbPath, specPath string) error {
 	}
 	defer store.Close()
 
-	return store.Put(&spec)
+	return store.Put(&spec, LocalAuthor())
 }
 
 // RollbackRecipe restores an old version of recipeName as the new latest
@@ -310,5 +310,5 @@ func RollbackRecipe(dbPath, recipeName string, version int) error {
 	}
 	defer store.Close()
 
-	return store.Rollback(recipeName, version)
+	return store.Rollback(recipeName, version, LocalAuthor())
 }

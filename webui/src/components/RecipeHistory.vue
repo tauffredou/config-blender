@@ -88,6 +88,7 @@ async function confirmRollback() {
         <TableRow>
           <TableHead>Version</TableHead>
           <TableHead>Date</TableHead>
+          <TableHead>Author</TableHead>
           <TableHead class="text-right">Actions</TableHead>
         </TableRow>
       </TableHeader>
@@ -95,6 +96,7 @@ async function confirmRollback() {
         <TableRow v-for="v in versions" :key="v.version">
           <TableCell>{{ v.version }}</TableCell>
           <TableCell>{{ new Date(v.updatedAt).toLocaleString() }}</TableCell>
+          <TableCell :class="{ 'text-muted-foreground': !v.author }">{{ v.author || "—" }}</TableCell>
           <TableCell class="flex justify-end gap-2">
             <Button variant="secondary" size="sm" @click="compareToLatest(v.version)">
               Comparer à la dernière

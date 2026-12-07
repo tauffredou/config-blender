@@ -88,7 +88,7 @@ async function confirmRollback() {
         <TableRow>
           <TableHead>Version</TableHead>
           <TableHead>Date</TableHead>
-          <TableHead>Auteur</TableHead>
+          <TableHead>Author</TableHead>
           <TableHead class="text-right">Actions</TableHead>
         </TableRow>
       </TableHeader>

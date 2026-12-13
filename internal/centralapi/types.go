@@ -123,18 +123,21 @@ type ServiceAccountKeyResponse struct {
 	APIKey   string `json:"apiKey"`
 }
 
-// RecipesPath is the base path for consulting Recipes, including their
-// version history (docs/05-recipe-and-crd.md §5.3 — "configuring
+// RecipesPath is the base path for reading and writing Recipes, including
+// their version history (docs/05-recipe-and-crd.md §5.3 — "configuring
 // configblender", Vault-KV-v2-style versioning):
-//   - GET RecipesPath/{name}                   — fetch the latest version
-//   - GET RecipesPath/{name}/versions           — list version history (ListVersionsResponse)
-//   - GET RecipesPath/{name}/versions/{version} — fetch a specific version
-//   - GET RecipesPath                           — list names (ListRecipesResponse)
+//   - GET  RecipesPath/{name}                   — fetch the latest version
+//   - GET  RecipesPath/{name}/versions           — list version history (ListVersionsResponse)
+//   - GET  RecipesPath/{name}/versions/{version} — fetch a specific version
+//   - GET  RecipesPath                           — list names (ListRecipesResponse)
+//   - PUT  RecipesPath/{name}                   — write a new version (body: recipe.Spec)
+//   - POST RecipesPath/{name}/rollback          — restore a version as a new one (RollbackRequest)
 //
-// Read-only for v1: creating or changing a Recipe is GitOps only (applied
-// locally to the store, e.g. `configblender put --db`), not a network
-// write call — see docs/07-open-questions.md for how that GitOps sync is
-// expected to work eventually.
+// Reads need any authenticated identity; the two writes need a role
+// granted `recipes:write` (§5.3bis, §5.3ter). Every write creates a new
+// version attributed to the calling account (VersionEntry.Author), never
+// to anything in the request body. The CLI does not wrap the writes:
+// `configblender put`/`rollback` stay local (--db).
 const RecipesPath = "/v1/recipes"
 
 // ResolveResponse is the JSON body of a successful resolve call — the same

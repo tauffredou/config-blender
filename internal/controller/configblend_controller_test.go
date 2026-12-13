@@ -74,7 +74,7 @@ func newTestStore(t *testing.T, recipeName, repoDir string) *recipesource.Store 
 		Layers: []recipe.LayerSpec{
 			{Name: "base", Type: recipe.LayerStatic, Source: recipe.LayerSource{SourceRef: "repo", Path: "base.yaml", Ref: "master"}},
 		},
-	})
+	}, "test")
 	if err != nil {
 		t.Fatalf("Put: %v", err)
 	}

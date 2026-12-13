@@ -54,8 +54,8 @@ type Store interface {
 	GetVersion(ctx context.Context, name string, version int) (*recipe.Spec, error)
 	ListVersions(ctx context.Context, name string) ([]recipedb.VersionInfo, error)
 	List(ctx context.Context) ([]string, error)
-	Put(ctx context.Context, name string, spec *recipe.Spec) error
-	Rollback(ctx context.Context, name string, version int) error
+	Put(ctx context.Context, name string, spec *recipe.Spec, author string) error
+	Rollback(ctx context.Context, name string, version int, author string) error
 	ListSources(ctx context.Context) ([]gitsourcedb.GitSource, error)
 	PutSource(ctx context.Context, name string, src *gitsourcedb.GitSource) error
 	DeleteSource(ctx context.Context, name string) error
@@ -390,7 +390,7 @@ func (s *Server) handleListVersions(w http.ResponseWriter, r *http.Request) {
 
 	entries := make([]centralapi.VersionEntry, len(versions))
 	for i, v := range versions {
-		entries[i] = centralapi.VersionEntry{Version: v.Version, UpdatedAt: v.UpdatedAt}
+		entries[i] = centralapi.VersionEntry{Version: v.Version, UpdatedAt: v.UpdatedAt, Author: v.Author}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -406,7 +406,8 @@ func (s *Server) handlePutRecipe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.store.Put(r.Context(), name, &spec); err != nil {
+	// The author is the authenticated account, never anything the body says.
+	if err := s.store.Put(r.Context(), name, &spec, callerOf(r.Context()).subject); err != nil {
 		s.writeError(w, r, err)
 		return
 	}
@@ -422,7 +423,8 @@ func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.store.Rollback(r.Context(), name, req.Version); err != nil {
+	// The new version is the rolling-back account's, not the restored one's author.
+	if err := s.store.Rollback(r.Context(), name, req.Version, callerOf(r.Context()).subject); err != nil {
 		s.writeError(w, r, err)
 		return
 	}

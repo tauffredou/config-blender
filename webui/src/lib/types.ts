@@ -67,9 +67,13 @@ export interface RecipeSpec {
   mergePolicy?: MergeRule[]
 }
 
+// VersionEntry mirrors centralapi.VersionEntry. author is the account that
+// wrote the version (or local:<OS user> for a local CLI write); absent for
+// versions written before authors were recorded.
 export interface VersionEntry {
   version: number
   updatedAt: string
+  author?: string
 }
 
 export interface ResolveResponse {

@@ -258,7 +258,7 @@ func (c *Client) ListVersions(ctx context.Context, name string) ([]recipedb.Vers
 	}
 	versions := make([]recipedb.VersionInfo, len(payload.Versions))
 	for i, v := range payload.Versions {
-		versions[i] = recipedb.VersionInfo{Version: v.Version, UpdatedAt: v.UpdatedAt}
+		versions[i] = recipedb.VersionInfo{Version: v.Version, UpdatedAt: v.UpdatedAt, Author: v.Author}
 	}
 	return versions, nil
 }

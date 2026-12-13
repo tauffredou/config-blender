@@ -166,16 +166,15 @@ func (s *Store) SessionSecret(ctx context.Context) ([]byte, error) {
 // a new version (recipedb). name is authoritative over spec.Name — a caller
 // addresses a Recipe by name (a URL path segment, a CLI argument) and that
 // address wins over whatever a decoded request body or file happens to
-// claim. Local only, by design — GitOps is the only write path for v1
-// (docs/05-recipe-and-crd.md §5.3): internal/cli calls this directly
-// against a local database; internal/centralserver never exposes it over
-// the network.
-func (s *Store) Put(ctx context.Context, name string, spec *recipe.Spec) error {
+// claim. author is recorded on the new version (recipedb.VersionInfo.Author):
+// the caller decides it — internal/centralserver from the authenticated
+// account, internal/cli as `local:<OS user>` — it is never taken from spec.
+func (s *Store) Put(ctx context.Context, name string, spec *recipe.Spec, author string) error {
 	spec.Name = name
-	if err := s.db.Put(spec); err != nil {
+	if err := s.db.Put(spec, author); err != nil {
 		return err
 	}
-	s.log.InfoContext(ctx, "recipe put", "recipe", name)
+	s.log.InfoContext(ctx, "recipe put", "recipe", name, "author", author)
 	return nil
 }
 
@@ -195,13 +194,13 @@ func (s *Store) ListVersions(ctx context.Context, name string) ([]recipedb.Versi
 	return s.db.ListVersions(name)
 }
 
-// Rollback restores an old version of a Recipe as a new version. Local
-// only, same as Put — it is a write.
-func (s *Store) Rollback(ctx context.Context, name string, version int) error {
-	if err := s.db.Rollback(name, version); err != nil {
+// Rollback restores an old version of a Recipe as a new version,
+// attributed to author (the one rolling back), same as Put.
+func (s *Store) Rollback(ctx context.Context, name string, version int, author string) error {
+	if err := s.db.Rollback(name, version, author); err != nil {
 		return err
 	}
-	s.log.InfoContext(ctx, "recipe rolled back", "recipe", name, "version", version)
+	s.log.InfoContext(ctx, "recipe rolled back", "recipe", name, "version", version, "author", author)
 	return nil
 }
 

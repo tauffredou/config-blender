@@ -36,7 +36,7 @@ async function loadSources() {
   try {
     sources.value = (await api.listSources()).sources
   } catch (e) {
-    notifyError("Erreur de chargement des sources Git", e)
+    notifyError("Failed to load Git sources", e)
   }
 }
 loadSources()
@@ -63,7 +63,7 @@ function switchMode(next: "builder" | "json") {
     try {
       specDraft.value = cloneSpec(JSON.parse(jsonText.value))
     } catch (e) {
-      notifyError("JSON invalide", e)
+      notifyError("Invalid JSON", e)
       return
     }
   }
@@ -96,24 +96,24 @@ async function save() {
     try {
       spec = JSON.parse(jsonText.value)
     } catch (e) {
-      notifyError("JSON invalide", e)
+      notifyError("Invalid JSON", e)
       return
     }
   } else {
     spec = specDraft.value
   }
   if (!canWrite.value) {
-    toast.error("Accès refusé", { description: "Rôle admin ou contributor requis." })
+    toast.error("Access denied", { description: "Requires the admin or contributor role." })
     return
   }
 
   saving.value = true
   try {
     await api.putRecipe(props.name, spec)
-    toast.success(`Nouvelle version de « ${props.name} » enregistrée.`)
+    toast.success(`New version of "${props.name}" saved.`)
     emit("saved")
   } catch (e) {
-    notifyError("Échec de l'enregistrement", e)
+    notifyError("Save failed", e)
   } finally {
     saving.value = false
   }
@@ -127,13 +127,13 @@ async function save() {
         Builder
       </Button>
       <Button :variant="mode === 'json' ? 'secondary' : 'ghost'" size="sm" @click="switchMode('json')">
-        JSON avancé
+        Advanced JSON
       </Button>
     </div>
 
     <div v-if="mode === 'builder'" class="space-y-3">
       <p class="text-xs text-muted-foreground">
-        Couches appliquées dans l'ordre — chaque couche suivante fusionne par-dessus les précédentes.
+        Layers are applied in order — each layer merges on top of the ones before it.
       </p>
 
       <Card v-for="(layer, i) in specDraft.layers" :key="i" class="py-3">
@@ -141,7 +141,7 @@ async function save() {
           <div class="flex items-start justify-between gap-2">
             <div class="grid flex-1 grid-cols-2 gap-2">
               <div class="space-y-1">
-                <Label class="text-xs text-muted-foreground">Nom</Label>
+                <Label class="text-xs text-muted-foreground">Name</Label>
                 <Input v-model="layer.name" placeholder="base" class="h-7 text-xs" />
               </div>
               <div class="space-y-1">
@@ -150,8 +150,8 @@ async function save() {
                   v-model="layer.type"
                   class="dark:bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 h-7 w-full rounded-lg border bg-transparent px-2 text-xs outline-none focus-visible:ring-3"
                 >
-                  <option value="static">Statique (YAML/JSON)</option>
-                  <option value="dynamic">Dynamique (Starlark)</option>
+                  <option value="static">Static (YAML/JSON)</option>
+                  <option value="dynamic">Dynamic (Starlark)</option>
                 </select>
               </div>
             </div>
@@ -176,17 +176,17 @@ async function save() {
 
           <div class="grid grid-cols-3 gap-2">
             <div class="space-y-1">
-              <Label class="text-xs text-muted-foreground">Source Git</Label>
+              <Label class="text-xs text-muted-foreground">Git source</Label>
               <select
                 v-model="layer.source.sourceRef"
                 class="dark:bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 h-7 w-full rounded-lg border bg-transparent px-2 text-xs outline-none focus-visible:ring-3"
               >
-                <option value="" disabled>Choisir une source…</option>
+                <option value="" disabled>Choose a source…</option>
                 <option v-for="src in sources" :key="src.name" :value="src.name">{{ src.name }}</option>
               </select>
             </div>
             <div class="space-y-1">
-              <Label class="text-xs text-muted-foreground">Chemin</Label>
+              <Label class="text-xs text-muted-foreground">Path</Label>
               <Input
                 v-model="layer.source.path"
                 :placeholder="layer.type === 'dynamic' ? 'compute.star' : 'base.yaml'"
@@ -203,22 +203,22 @@ async function save() {
 
       <Button variant="secondary" size="sm" @click="addLayer">
         <Plus class="size-3.5" />
-        Ajouter une couche
+        Add layer
       </Button>
 
       <p v-if="sources.length === 0" class="text-xs text-muted-foreground">
-        Aucune source Git enregistrée — ajoutez-en une depuis « ⚙ Sources Git » dans la barre latérale
-        avant de pouvoir choisir un dépôt ici.
+        No Git sources registered — add one from "⚙ Git sources" in the sidebar
+        before you can pick a repository here.
       </p>
       <p v-if="specDraft.layers.length > 1" class="text-xs text-muted-foreground">
-        `mergePolicy` (stratégie de fusion des listes) reste éditable en JSON avancé.
+        `mergePolicy` (list merge strategy) can still be edited in Advanced JSON.
       </p>
     </div>
 
     <Textarea v-else v-model="jsonText" spellcheck="false" class="h-[26rem] font-mono text-xs" />
 
     <Button :disabled="!canWrite || saving" @click="save">
-      {{ saving ? "Enregistrement…" : "Enregistrer (nouvelle version)" }}
+      {{ saving ? "Saving…" : "Save (new version)" }}
     </Button>
   </div>
 </template>

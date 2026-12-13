@@ -48,8 +48,8 @@ const badgeClass = computed(() => {
 const sourceTitle = computed(() => {
   const p = provenance.value
   if (!p) return undefined
-  if (!p.source) return `couche : ${p.layer}`
-  return `couche : ${p.layer}\n${p.source.repo}\n${p.source.path} @ ${p.source.ref}`
+  if (!p.source) return `layer: ${p.layer}`
+  return `layer: ${p.layer}\n${p.source.repo}\n${p.source.path} @ ${p.source.ref}`
 })
 
 function formatScalar(v: unknown): string {

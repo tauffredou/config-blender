@@ -19,7 +19,7 @@ const emit = defineEmits<{
 
 <template>
   <aside class="w-60 shrink-0 border-r bg-background p-3">
-    <Button class="w-full mb-3" @click="emit('create')">+ Nouvelle Recipe</Button>
+    <Button class="w-full mb-3" @click="emit('create')">+ New Recipe</Button>
     <ul class="space-y-0.5">
       <li
         v-for="name in recipes"
@@ -31,7 +31,7 @@ const emit = defineEmits<{
         {{ name }}
       </li>
       <li v-if="recipes.length === 0" class="px-2.5 py-1.5 text-sm text-muted-foreground">
-        Aucune Recipe pour l'instant.
+        No Recipes yet.
       </li>
     </ul>
 
@@ -43,7 +43,7 @@ const emit = defineEmits<{
       :class="{ 'bg-muted font-medium': sourcesActive }"
       @click="emit('openSources')"
     >
-      ⚙ Sources Git
+      ⚙ Git sources
     </button>
 
     <button
@@ -53,7 +53,7 @@ const emit = defineEmits<{
       :class="{ 'bg-muted font-medium': usersActive }"
       @click="emit('openUsers')"
     >
-      👤 Utilisateurs
+      👤 Users
     </button>
   </aside>
 </template>

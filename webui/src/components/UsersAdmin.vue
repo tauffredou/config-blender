@@ -59,9 +59,9 @@ async function copyKey() {
   if (!revealedKey.value) return
   try {
     await navigator.clipboard.writeText(revealedKey.value.apiKey)
-    toast.success("Clé copiée dans le presse-papiers.")
+    toast.success("Key copied to clipboard.")
   } catch (e) {
-    notifyError("Échec de la copie", e)
+    notifyError("Copy failed", e)
   }
 }
 
@@ -71,7 +71,7 @@ async function load() {
     const data = await api.listUsers()
     users.value = data.users
   } catch (e) {
-    notifyError("Erreur de chargement des utilisateurs", e)
+    notifyError("Failed to load users", e)
   } finally {
     loading.value = false
   }
@@ -85,10 +85,10 @@ async function changeRole(user: User, role: Role) {
   try {
     await api.updateUser(user.username, { role })
     user.role = role
-    toast.success(`Rôle de « ${user.username} » mis à jour.`)
+    toast.success(`Role of "${user.username}" updated.`)
   } catch (e) {
     user.role = previous
-    notifyError("Échec de la mise à jour du rôle", e)
+    notifyError("Role update failed", e)
   } finally {
     updatingRole.value[user.username] = false
   }
@@ -99,10 +99,10 @@ async function remove(user: User) {
   deleting.value[user.username] = true
   try {
     await api.deleteUser(user.username)
-    toast.success(`Compte « ${user.username} » supprimé.`)
+    toast.success(`Account "${user.username}" deleted.`)
     await load()
   } catch (e) {
-    notifyError("Échec de la suppression", e)
+    notifyError("Delete failed", e)
   } finally {
     deleting.value[user.username] = false
   }
@@ -113,9 +113,9 @@ async function rotate(user: User) {
   try {
     const result = await api.rotateServiceAccountKey(user.username)
     revealedKey.value = { username: user.username, apiKey: result.apiKey }
-    toast.success(`Clé de « ${user.username} » régénérée — l'ancienne est immédiatement invalide.`)
+    toast.success(`Key for "${user.username}" regenerated — the old one is invalid immediately.`)
   } catch (e) {
-    notifyError("Échec de la rotation", e)
+    notifyError("Key rotation failed", e)
   } finally {
     rotating.value[user.username] = false
   }
@@ -133,14 +133,14 @@ async function add() {
     } else {
       if (!newPassword.value) return
       await api.createUser(username, newPassword.value, newRole.value)
-      toast.success(`Utilisateur « ${username} » créé.`)
+      toast.success(`User "${username}" created.`)
     }
     newUsername.value = ""
     newPassword.value = ""
     newRole.value = "contributor"
     await load()
   } catch (e) {
-    notifyError("Échec de la création", e)
+    notifyError("Create failed", e)
   } finally {
     adding.value = false
   }
@@ -150,23 +150,23 @@ async function add() {
 <template>
   <div class="space-y-4">
     <div>
-      <h2 class="text-lg font-semibold">Utilisateurs</h2>
+      <h2 class="text-lg font-semibold">Users</h2>
       <p class="text-sm text-muted-foreground">
-        Comptes nommés avec un rôle (admin, source-manager, contributor, read). Réservé aux
-        administrateurs. Un compte humain se connecte par mot de passe (session) ; un compte de
-        service s'authentifie avec une clé d'API envoyée en <code>Authorization: Bearer</code> à
-        chaque requête, sans session — même modèle de rôles pour les deux. Il n'existe aucun
-        identifiant partagé : chaque appel est attribué à un compte nommé.
+        Named accounts, each with a role (admin, source-manager, contributor, read). Admins only.
+        A human account signs in with a password (session); a service account authenticates with
+        an API key sent as <code>Authorization: Bearer</code> on every request, with no session —
+        the same role model applies to both. There is no shared credential: every call is
+        attributed to a named account.
       </p>
     </div>
 
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Compte</TableHead>
+          <TableHead>Account</TableHead>
           <TableHead>Type</TableHead>
-          <TableHead>Rôle</TableHead>
-          <TableHead>Créé le</TableHead>
+          <TableHead>Role</TableHead>
+          <TableHead>Created</TableHead>
           <TableHead class="text-right">Actions</TableHead>
         </TableRow>
       </TableHeader>
@@ -174,7 +174,7 @@ async function add() {
         <TableRow v-for="user in users" :key="user.username">
           <TableCell class="font-mono text-xs">{{ user.username }}</TableCell>
           <TableCell class="text-xs text-muted-foreground">
-            {{ user.kind === "service" ? "service" : "humain" }}
+            {{ user.kind === "service" ? "service" : "human" }}
           </TableCell>
           <TableCell>
             <select
@@ -195,21 +195,21 @@ async function add() {
               :disabled="rotating[user.username]"
               @click="rotate(user)"
             >
-              {{ rotating[user.username] ? "…" : "Régénérer la clé" }}
+              {{ rotating[user.username] ? "…" : "Regenerate key" }}
             </Button>
             <Button
               variant="destructive"
               size="sm"
               :disabled="user.username === currentUsername || deleting[user.username]"
-              :title="user.username === currentUsername ? 'Impossible de supprimer votre propre compte.' : undefined"
+              :title="user.username === currentUsername ? 'You cannot delete your own account.' : undefined"
               @click="remove(user)"
             >
-              Supprimer
+              Delete
             </Button>
           </TableCell>
         </TableRow>
         <TableRow v-if="!loading && users.length === 0">
-          <TableCell colspan="5" class="text-sm text-muted-foreground">Aucun compte enregistré.</TableCell>
+          <TableCell colspan="5" class="text-sm text-muted-foreground">No accounts registered.</TableCell>
         </TableRow>
       </TableBody>
     </Table>
@@ -217,22 +217,22 @@ async function add() {
     <div class="space-y-3 rounded-md border p-3">
       <Tabs v-model="newKind">
         <TabsList>
-          <TabsTrigger value="human">Compte humain</TabsTrigger>
-          <TabsTrigger value="service">Compte de service</TabsTrigger>
+          <TabsTrigger value="human">Human account</TabsTrigger>
+          <TabsTrigger value="service">Service account</TabsTrigger>
         </TabsList>
 
         <TabsContent value="human">
           <div class="flex items-end gap-2 pt-2">
             <div class="flex-1 space-y-1">
-              <Label class="text-xs text-muted-foreground">Utilisateur</Label>
+              <Label class="text-xs text-muted-foreground">Username</Label>
               <Input v-model="newUsername" placeholder="alice" class="h-8 text-sm" />
             </div>
             <div class="flex-1 space-y-1">
-              <Label class="text-xs text-muted-foreground">Mot de passe</Label>
+              <Label class="text-xs text-muted-foreground">Password</Label>
               <Input v-model="newPassword" type="password" class="h-8 text-sm" autocomplete="off" />
             </div>
             <div class="flex-1 space-y-1">
-              <Label class="text-xs text-muted-foreground">Rôle</Label>
+              <Label class="text-xs text-muted-foreground">Role</Label>
               <select
                 v-model="newRole"
                 class="dark:bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 h-8 w-full rounded-lg border bg-transparent px-2 text-sm outline-none focus-visible:ring-3"
@@ -246,11 +246,11 @@ async function add() {
         <TabsContent value="service">
           <div class="flex items-end gap-2 pt-2">
             <div class="flex-1 space-y-1">
-              <Label class="text-xs text-muted-foreground">Nom du compte de service</Label>
+              <Label class="text-xs text-muted-foreground">Service account name</Label>
               <Input v-model="newUsername" placeholder="ci-bot" class="h-8 text-sm" />
             </div>
             <div class="flex-1 space-y-1">
-              <Label class="text-xs text-muted-foreground">Rôle</Label>
+              <Label class="text-xs text-muted-foreground">Role</Label>
               <select
                 v-model="newRole"
                 class="dark:bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 h-8 w-full rounded-lg border bg-transparent px-2 text-sm outline-none focus-visible:ring-3"
@@ -260,7 +260,7 @@ async function add() {
             </div>
           </div>
           <p class="pt-2 text-xs text-muted-foreground">
-            Aucun mot de passe : une clé d'API est générée à la création et affichée une seule fois.
+            No password: an API key is generated on creation and shown only once.
           </p>
         </TabsContent>
       </Tabs>
@@ -270,7 +270,7 @@ async function add() {
           :disabled="!newUsername.trim() || (newKind === 'human' && !newPassword) || adding"
           @click="add"
         >
-          {{ adding ? "Création…" : "Créer" }}
+          {{ adding ? "Creating…" : "Create" }}
         </Button>
       </div>
     </div>
@@ -278,16 +278,16 @@ async function add() {
     <Dialog v-model:open="revealOpen">
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Clé d'API pour « {{ revealedKey?.username }} »</DialogTitle>
+          <DialogTitle>API key for "{{ revealedKey?.username }}"</DialogTitle>
           <DialogDescription>
-            Copiez-la maintenant : elle ne sera plus jamais affichée. En cas de perte, régénérez une
-            nouvelle clé depuis cette page (l'ancienne sera immédiatement invalide).
+            Copy it now: it will never be shown again. If you lose it, regenerate a new key from
+            this page (the old one becomes invalid immediately).
           </DialogDescription>
         </DialogHeader>
         <Input :model-value="revealedKey?.apiKey" readonly class="font-mono text-xs" @focus="($event.target as HTMLInputElement).select()" />
         <DialogFooter>
-          <Button variant="secondary" @click="revealOpen = false">Fermer</Button>
-          <Button @click="copyKey">Copier</Button>
+          <Button variant="secondary" @click="revealOpen = false">Close</Button>
+          <Button @click="copyKey">Copy</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

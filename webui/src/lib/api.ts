@@ -28,7 +28,7 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const res = await fetch(path, opts)
   if (res.status === 401 && path !== "/v1/login") {
     sessionExpiredHandler?.()
-    throw new SessionExpiredError("401: session expirée")
+    throw new SessionExpiredError("401: session expired")
   }
   if (!res.ok) {
     const text = await res.text()

@@ -25,7 +25,7 @@ async function resolve() {
   try {
     result.value = await api.resolve(props.name)
   } catch (e) {
-    notifyError("Échec de la résolution", e)
+    notifyError("Resolve failed", e)
   } finally {
     loading.value = false
   }
@@ -42,13 +42,13 @@ watch(
 <template>
   <div class="space-y-4">
     <Button :disabled="loading" @click="resolve">
-      {{ loading ? "Résolution…" : "Résoudre" }}
+      {{ loading ? "Resolving…" : "Resolve" }}
     </Button>
 
     <div v-if="result" class="space-y-4">
       <div class="flex items-center justify-between">
         <h3 class="text-sm font-semibold">
-          Config <span class="font-normal text-muted-foreground">(survolez une couche pour sa source Git)</span>
+          Config <span class="font-normal text-muted-foreground">(hover over a layer to see its Git source)</span>
         </h3>
         <div class="flex items-center gap-1.5">
           <Badge
@@ -74,7 +74,7 @@ watch(
       </div>
 
       <Button variant="ghost" size="sm" class="text-xs text-muted-foreground" @click="showRaw = !showRaw">
-        {{ showRaw ? "Masquer le JSON brut" : "Voir le JSON brut" }}
+        {{ showRaw ? "Hide raw JSON" : "Show raw JSON" }}
       </Button>
       <div v-if="showRaw" class="space-y-4">
         <div>

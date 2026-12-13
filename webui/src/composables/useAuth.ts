@@ -63,7 +63,7 @@ onSessionExpired(() => {
   authenticated.value = false
   username.value = null
   role.value = null
-  toast.info("Session expirée", { description: "Reconnectez-vous pour continuer." })
+  toast.info("Session expired", { description: "Sign in again to continue." })
 })
 
 // Check session state once, at module load — every component sees the

@@ -38,7 +38,7 @@ async function submitLogin() {
     loginUsername.value = ""
     loginPassword.value = ""
   } catch (e) {
-    notifyError("Échec de la connexion", e)
+    notifyError("Sign-in failed", e)
   } finally {
     loggingIn.value = false
   }
@@ -62,7 +62,7 @@ async function loadRecipes() {
     const data = await api.listRecipes()
     recipes.value = data.names
   } catch (e) {
-    notifyError("Erreur de chargement des Recipes", e)
+    notifyError("Failed to load Recipes", e)
   }
 }
 
@@ -107,7 +107,7 @@ async function selectRecipe(name: string) {
   try {
     currentSpec.value = await api.getRecipe(name)
   } catch (e) {
-    notifyError(`Erreur de chargement de « ${name} »`, e)
+    notifyError(`Failed to load "${name}"`, e)
     currentSpec.value = null
   }
 }
@@ -121,7 +121,7 @@ function confirmCreateRecipe() {
   const name = newRecipeName.value.trim()
   if (!name) return
   if (recipes.value.includes(name)) {
-    toast.error(`« ${name} » existe déjà`, { description: "Choisissez un autre nom, ou sélectionnez-la dans la liste." })
+    toast.error(`"${name}" already exists`, { description: "Choose another name, or select it in the list." })
     return
   }
   isNew.value = true
@@ -148,40 +148,40 @@ async function onRolledBack() {
   <Toaster position="top-right" />
 
   <div v-if="!checked" class="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
-    Chargement…
+    Loading…
   </div>
 
   <div v-else-if="!authenticated" class="flex min-h-screen items-center justify-center bg-neutral-950 p-6">
     <div class="w-full max-w-sm space-y-5 rounded-lg border border-neutral-800 bg-neutral-900 p-6 text-white">
       <div>
         <h1 class="text-lg font-semibold">configblender</h1>
-        <p class="mt-1 text-xs text-neutral-400">Connectez-vous pour continuer.</p>
+        <p class="mt-1 text-xs text-neutral-400">Sign in to continue.</p>
       </div>
 
       <div class="space-y-3">
         <div class="space-y-1.5">
-          <Label for="login-username" class="text-xs text-neutral-300">Utilisateur</Label>
+          <Label for="login-username" class="text-xs text-neutral-300">Username</Label>
           <Input
             id="login-username"
             v-model="loginUsername"
-            placeholder="nom d'utilisateur"
+            placeholder="username"
             class="bg-neutral-800 text-white border-neutral-700"
             @keyup.enter="submitLogin"
           />
         </div>
         <div class="space-y-1.5">
-          <Label for="login-password" class="text-xs text-neutral-300">Mot de passe</Label>
+          <Label for="login-password" class="text-xs text-neutral-300">Password</Label>
           <Input
             id="login-password"
             v-model="loginPassword"
             type="password"
-            placeholder="mot de passe"
+            placeholder="password"
             class="bg-neutral-800 text-white border-neutral-700"
             @keyup.enter="submitLogin"
           />
         </div>
         <Button class="w-full" :disabled="!loginUsername || !loginPassword || loggingIn" @click="submitLogin">
-          {{ loggingIn ? "Connexion…" : "Se connecter" }}
+          {{ loggingIn ? "Signing in…" : "Sign in" }}
         </Button>
       </div>
     </div>
@@ -193,7 +193,7 @@ async function onRolledBack() {
       <div class="flex items-center gap-2">
         <span class="text-xs text-neutral-300">{{ username }} ({{ role }})</span>
         <Button variant="outline" size="sm" class="h-7 border-neutral-700 bg-neutral-800 text-white hover:bg-neutral-700" @click="logout">
-          Déconnexion
+          Sign out
         </Button>
       </div>
     </header>
@@ -217,19 +217,19 @@ async function onRolledBack() {
 
         <template v-else>
           <p v-if="!hasSelection" class="text-sm text-muted-foreground">
-            Sélectionnez une Recipe à gauche, ou créez-en une nouvelle.
+            Select a Recipe on the left, or create a new one.
           </p>
 
           <div v-else class="space-y-4">
             <h2 class="text-lg font-semibold">
               {{ currentName }}
-              <span v-if="isNew" class="ml-2 text-xs font-normal text-muted-foreground">(non enregistrée)</span>
+              <span v-if="isNew" class="ml-2 text-xs font-normal text-muted-foreground">(unsaved)</span>
             </h2>
 
             <Tabs v-model="activeTab">
               <TabsList>
-                <TabsTrigger value="edit">Éditer</TabsTrigger>
-                <TabsTrigger value="history" :disabled="isNew">Historique</TabsTrigger>
+                <TabsTrigger value="edit">Edit</TabsTrigger>
+                <TabsTrigger value="history" :disabled="isNew">History</TabsTrigger>
                 <TabsTrigger value="resolve" :disabled="isNew">Resolve / Explain</TabsTrigger>
               </TabsList>
 
@@ -253,13 +253,13 @@ async function onRolledBack() {
     <Dialog v-model:open="newRecipeOpen">
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Nouvelle Recipe</DialogTitle>
+          <DialogTitle>New Recipe</DialogTitle>
           <DialogDescription>
-            Choisissez un nom. Elle n'est créée qu'après le premier enregistrement.
+            Choose a name. The Recipe is only created when you first save it.
           </DialogDescription>
         </DialogHeader>
         <div class="space-y-2">
-          <Label for="new-recipe-name">Nom</Label>
+          <Label for="new-recipe-name">Name</Label>
           <Input
             id="new-recipe-name"
             v-model="newRecipeName"
@@ -268,8 +268,8 @@ async function onRolledBack() {
           />
         </div>
         <DialogFooter>
-          <Button variant="secondary" @click="newRecipeOpen = false">Annuler</Button>
-          <Button @click="confirmCreateRecipe">Créer</Button>
+          <Button variant="secondary" @click="newRecipeOpen = false">Cancel</Button>
+          <Button @click="confirmCreateRecipe">Create</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

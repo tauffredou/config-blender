@@ -46,7 +46,7 @@ async function load() {
     const data = await api.listVersions(props.name)
     versions.value = data.versions.slice().reverse()
   } catch (e) {
-    notifyError("Erreur de chargement de l'historique", e)
+    notifyError("Failed to load history", e)
   }
 }
 watch(() => props.name, load, { immediate: true })
@@ -57,7 +57,7 @@ async function compareToLatest(version: number) {
     diff.value = diffLines(JSON.stringify(old, null, 2), JSON.stringify(props.latestSpec, null, 2))
     diffFromVersion.value = version
   } catch (e) {
-    notifyError("Erreur de comparaison", e)
+    notifyError("Comparison failed", e)
   }
 }
 
@@ -65,18 +65,18 @@ async function confirmRollback() {
   const version = confirmVersion.value
   if (version === null) return
   if (!canWrite.value) {
-    toast.error("Accès refusé", { description: "Rôle admin ou contributor requis." })
+    toast.error("Access denied", { description: "Requires the admin or contributor role." })
     confirmVersion.value = null
     return
   }
   try {
     await api.rollback(props.name, version)
-    toast.success(`Rollback vers la version ${version} effectué.`)
+    toast.success(`Rolled back to version ${version}.`)
     confirmVersion.value = null
     emit("rolledBack")
     load()
   } catch (e) {
-    notifyError("Échec du rollback", e)
+    notifyError("Rollback failed", e)
   }
 }
 </script>
@@ -97,7 +97,7 @@ async function confirmRollback() {
           <TableCell>{{ new Date(v.updatedAt).toLocaleString() }}</TableCell>
           <TableCell class="flex justify-end gap-2">
             <Button variant="secondary" size="sm" @click="compareToLatest(v.version)">
-              Comparer à la dernière
+              Compare with latest
             </Button>
             <Button variant="destructive" size="sm" :disabled="!canWrite" @click="confirmVersion = v.version">
               Rollback
@@ -109,7 +109,7 @@ async function confirmRollback() {
 
     <div v-if="diff" class="rounded-md border">
       <div class="border-b bg-muted px-3 py-1.5 text-xs font-medium">
-        Version {{ diffFromVersion }} → dernière version
+        Version {{ diffFromVersion }} → latest version
       </div>
       <div class="max-h-80 overflow-auto font-mono text-xs">
         <div
@@ -127,15 +127,15 @@ async function confirmRollback() {
     <Dialog :open="confirmVersion !== null" @update:open="(o: boolean) => !o && (confirmVersion = null)">
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Confirmer le rollback</DialogTitle>
+          <DialogTitle>Confirm rollback</DialogTitle>
           <DialogDescription>
-            Restaurer la version {{ confirmVersion }} de « {{ name }} » comme nouvelle version ?
-            L'historique n'est jamais réécrit — ceci crée une nouvelle version avec ce contenu.
+            Restore version {{ confirmVersion }} of "{{ name }}" as a new version?
+            History is never rewritten — this creates a new version with that content.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="secondary" @click="confirmVersion = null">Annuler</Button>
-          <Button variant="destructive" @click="confirmRollback">Confirmer le rollback</Button>
+          <Button variant="secondary" @click="confirmVersion = null">Cancel</Button>
+          <Button variant="destructive" @click="confirmRollback">Confirm rollback</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

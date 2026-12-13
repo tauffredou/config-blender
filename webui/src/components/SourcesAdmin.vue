@@ -69,7 +69,7 @@ async function load() {
     const data = await api.listSources()
     sources.value = data.sources
   } catch (e) {
-    notifyError("Erreur de chargement des sources", e)
+    notifyError("Failed to load sources", e)
   } finally {
     loading.value = false
   }
@@ -78,7 +78,7 @@ load()
 
 function requireAuth(): boolean {
   if (hasRole("admin", "source-manager")) return true
-  toast.error("Accès refusé", { description: "Rôle admin ou source-manager requis." })
+  toast.error("Access denied", { description: "Requires the admin or source-manager role." })
   return false
 }
 
@@ -90,12 +90,12 @@ async function test() {
   try {
     const result = await api.testConnection(repo, currentAuth())
     if (result.ok) {
-      toast.success("Connexion réussie", { description: repo })
+      toast.success("Connection succeeded", { description: repo })
     } else {
-      toast.error("Échec de la connexion", { description: result.error || "raison inconnue" })
+      toast.error("Connection failed", { description: result.error || "unknown reason" })
     }
   } catch (e) {
-    notifyError("Échec de la connexion", e)
+    notifyError("Connection failed", e)
   } finally {
     testing.value = false
   }
@@ -109,14 +109,14 @@ async function add() {
   adding.value = true
   try {
     await api.putSource({ name, repo, auth: currentAuth() })
-    toast.success(`Source « ${name} » enregistrée.`)
+    toast.success(`Source "${name}" saved.`)
     newName.value = ""
     newRepo.value = ""
     authMode.value = "none"
     clearCredentialFields()
     await load()
   } catch (e) {
-    notifyError("Échec de l'enregistrement", e)
+    notifyError("Save failed", e)
   } finally {
     adding.value = false
   }
@@ -126,10 +126,10 @@ async function remove(name: string) {
   if (!requireAuth()) return
   try {
     await api.deleteSource(name)
-    toast.success(`Source « ${name} » supprimée.`)
+    toast.success(`Source "${name}" deleted.`)
     await load()
   } catch (e) {
-    notifyError("Échec de la suppression", e)
+    notifyError("Delete failed", e)
   }
 }
 </script>
@@ -137,21 +137,20 @@ async function remove(name: string) {
 <template>
   <div class="space-y-4">
     <div>
-      <h2 class="text-lg font-semibold">Sources Git</h2>
+      <h2 class="text-lg font-semibold">Git sources</h2>
       <p class="text-sm text-muted-foreground">
-        Dépôts préconfigurés, référencés par nom depuis le builder de couches — l'URL du dépôt n'est
-        jamais saisie côté Recipe. Les identifiants Git, le cas échéant, sont stockés avec la source
-        (docs/04-kubernetes.md §4.1) : ils ne sont jamais renvoyés par l'API — seule leur saisie est
-        possible, jamais leur relecture. Utilisez « Tester la connexion » pour vérifier un dépôt et ses
-        identifiants avant de les enregistrer.
+        Preconfigured repositories, referenced by name from the layer builder — the repository URL
+        is never typed into a Recipe. Git credentials, if any, are stored with the source
+        (docs/04-kubernetes.md §4.1): the API never returns them — they can be written, never read
+        back. Use "Test connection" to check a repository and its credentials before saving them.
       </p>
     </div>
 
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Nom</TableHead>
-          <TableHead>Dépôt</TableHead>
+          <TableHead>Name</TableHead>
+          <TableHead>Repository</TableHead>
           <TableHead class="text-right">Actions</TableHead>
         </TableRow>
       </TableHeader>
@@ -160,11 +159,11 @@ async function remove(name: string) {
           <TableCell class="font-mono text-xs">{{ src.name }}</TableCell>
           <TableCell class="font-mono text-xs text-muted-foreground">{{ src.repo }}</TableCell>
           <TableCell class="text-right">
-            <Button variant="destructive" size="sm" :disabled="!canWrite" @click="remove(src.name)">Supprimer</Button>
+            <Button variant="destructive" size="sm" :disabled="!canWrite" @click="remove(src.name)">Delete</Button>
           </TableCell>
         </TableRow>
         <TableRow v-if="!loading && sources.length === 0">
-          <TableCell colspan="3" class="text-sm text-muted-foreground">Aucune source enregistrée.</TableCell>
+          <TableCell colspan="3" class="text-sm text-muted-foreground">No sources registered.</TableCell>
         </TableRow>
       </TableBody>
     </Table>
@@ -172,11 +171,11 @@ async function remove(name: string) {
     <div class="space-y-3 rounded-md border p-3">
       <div class="flex items-end gap-2">
         <div class="flex-1 space-y-1">
-          <Label class="text-xs text-muted-foreground">Nom</Label>
+          <Label class="text-xs text-muted-foreground">Name</Label>
           <Input v-model="newName" placeholder="internal-configs" class="h-8 text-sm" />
         </div>
         <div class="flex-[2] space-y-1">
-          <Label class="text-xs text-muted-foreground">Dépôt Git</Label>
+          <Label class="text-xs text-muted-foreground">Git repository</Label>
           <Input
             v-model="newRepo"
             placeholder="git@github.com:org/repo.git"
@@ -186,10 +185,10 @@ async function remove(name: string) {
       </div>
 
       <div class="space-y-2">
-        <Label class="text-xs text-muted-foreground">Identifiants (optionnel, dépôt privé)</Label>
+        <Label class="text-xs text-muted-foreground">Credentials (optional, private repository)</Label>
         <Tabs v-model="authMode">
           <TabsList>
-            <TabsTrigger value="none">Aucun</TabsTrigger>
+            <TabsTrigger value="none">None</TabsTrigger>
             <TabsTrigger value="https">HTTPS</TabsTrigger>
             <TabsTrigger value="ssh">SSH</TabsTrigger>
           </TabsList>
@@ -197,11 +196,11 @@ async function remove(name: string) {
           <TabsContent value="https">
             <div class="grid grid-cols-2 gap-2 pt-2">
               <div class="space-y-1">
-                <Label class="text-xs text-muted-foreground">Utilisateur</Label>
+                <Label class="text-xs text-muted-foreground">Username</Label>
                 <Input v-model="newUsername" placeholder="x-access-token" class="h-8 text-sm" />
               </div>
               <div class="space-y-1">
-                <Label class="text-xs text-muted-foreground">Mot de passe / token</Label>
+                <Label class="text-xs text-muted-foreground">Password / token</Label>
                 <Input v-model="newPassword" type="password" class="h-8 text-sm" autocomplete="off" />
               </div>
             </div>
@@ -210,7 +209,7 @@ async function remove(name: string) {
           <TabsContent value="ssh">
             <div class="space-y-2 pt-2">
               <div class="space-y-1">
-                <Label class="text-xs text-muted-foreground">Clé privée (PEM)</Label>
+                <Label class="text-xs text-muted-foreground">Private key (PEM)</Label>
                 <Textarea
                   v-model="newSshKey"
                   rows="4"
@@ -221,7 +220,7 @@ async function remove(name: string) {
               </div>
               <div class="grid grid-cols-2 gap-2">
                 <div class="space-y-1">
-                  <Label class="text-xs text-muted-foreground">Utilisateur SSH</Label>
+                  <Label class="text-xs text-muted-foreground">SSH user</Label>
                   <Input v-model="newSshUser" placeholder="git" class="h-8 text-sm" />
                 </div>
                 <div class="space-y-1">
@@ -236,10 +235,10 @@ async function remove(name: string) {
 
       <div class="flex justify-end gap-2">
         <Button variant="outline" :disabled="!canTest || !canWrite || testing" @click="test">
-          {{ testing ? "Test en cours…" : "Tester la connexion" }}
+          {{ testing ? "Testing…" : "Test connection" }}
         </Button>
         <Button :disabled="!canWrite || adding" @click="add">
-          {{ adding ? "Ajout…" : "Ajouter" }}
+          {{ adding ? "Adding…" : "Add" }}
         </Button>
       </div>
     </div>
